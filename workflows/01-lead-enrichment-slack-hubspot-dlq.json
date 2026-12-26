@@ -1,0 +1,906 @@
+{
+  "name": "Demo 1 — Lead Enrichment + Slack Approval + HubSpot Deal Sync (with DLQ)",
+  "nodes": [
+    {
+      "id": "d1-01-webhook",
+      "name": "Webhook: Inbound Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "d1-inbound-lead-webhook",
+      "position": [160, 320],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inbound-lead",
+        "responseMode": "responseNode",
+        "options": { "rawBody": true }
+      }
+    },
+    {
+      "id": "d1-02-validate",
+      "name": "Validate HMAC & Normalize Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 320],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst firstItem = $input.first() || { json: {} };\nconst input = firstItem.json || {};\nconst headers = input.headers || {};\n\n// Extract exact raw request body bytes (n8n Webhook rawBody:true stores UTF-8 payload in $binary.data)\nlet rawBody = '';\nif (firstItem.binary && firstItem.binary.data) {\n  if (this && this.helpers && typeof this.helpers.getBinaryDataBuffer === 'function') {\n    const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n    rawBody = buf.toString('utf8');\n  } else if (typeof firstItem.binary.data.data === 'string') {\n    rawBody = Buffer.from(firstItem.binary.data.data, 'base64').toString('utf8');\n  }\n} else if (typeof input.rawBody === 'string') {\n  rawBody = input.rawBody;\n} else {\n  rawBody = JSON.stringify(input.body || {});\n}\n\nconst secret = $env.WEBHOOK_HMAC_SECRET || 'sandbox-hmac-secret';\nconst sigHeader = String(headers['x-webhook-signature'] || '');\nconst expectedHex = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\nconst expectedHeader = `sha256=${expectedHex}`;\n\nlet hmacValid = false;\ntry {\n  const a = Buffer.from(sigHeader, 'utf8');\n  const b = Buffer.from(expectedHeader, 'utf8');\n  hmacValid = a.length === b.length && crypto.timingSafeEqual(a, b);\n} catch (_) {\n  hmacValid = false;\n}\n\nif (!hmacValid) {\n  return [{\n    json: {\n      is_valid: false,\n      http_status: 401,\n      validation_error: 'Invalid or missing X-Webhook-Signature HMAC-SHA256 header',\n      original_payload: {},\n    }\n  }];\n}\n\nlet body = input.body;\nif (!body || typeof body !== 'object' || Object.keys(body).length === 0) {\n  if (rawBody && rawBody.trim().length > 0) {\n    try {\n      body = JSON.parse(rawBody);\n    } catch (_) {\n      return [{\n        json: {\n          is_valid: false,\n          http_status: 400,\n          validation_error: 'Malformed JSON webhook body',\n          correlation_id: `corr_${crypto.randomBytes(6).toString('hex')}`,\n          original_payload: { raw: rawBody.slice(0, 500) },\n        }\n      }];\n    }\n  } else {\n    body = {};\n  }\n}\n\nif (!body || typeof body !== 'object' || Array.isArray(body)) {\n  return [{\n    json: {\n      is_valid: false,\n      http_status: 400,\n      validation_error: 'Webhook body must be a JSON object',\n      correlation_id: `corr_${crypto.randomBytes(6).toString('hex')}`,\n      original_payload: {},\n    }\n  }];\n}\n\nconst email = String(body.email || '').trim().toLowerCase();\nconst emailRegex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\nif (!emailRegex.test(email)) {\n  return [{\n    json: {\n      is_valid: false,\n      http_status: 400,\n      validation_error: `Invalid email address: '${body.email || ''}'`,\n      correlation_id: body.correlation_id || `corr_${crypto.randomBytes(6).toString('hex')}`,\n      original_payload: body,\n    }\n  }];\n}\n\nconst domain = email.split('@')[1];\nconst campaign = String(body.campaign || body.utm_campaign || 'inbound_organic').trim().toLowerCase();\nconst idempotency_key = crypto.createHash('sha256').update(`${email}|${campaign}`).digest('hex').slice(0, 24);\nconst correlation_id = String(body.correlation_id || `corr_${idempotency_key.slice(0, 12)}`);\nconst estimated_budget = Number(body.estimated_budget || 0);\n\nreturn [{\n  json: {\n    is_valid: true,\n    http_status: 200,\n    correlation_id,\n    idempotency_key,\n    email,\n    domain,\n    first_name: String(body.first_name || '').trim() || 'Unknown',\n    last_name: String(body.last_name || '').trim() || 'Lead',\n    job_title: String(body.job_title || '').trim(),\n    company_input: String(body.company || '').trim(),\n    source: String(body.source || 'website_form').trim(),\n    campaign,\n    estimated_budget: Number.isFinite(estimated_budget) && estimated_budget >= 0 ? estimated_budget : 0,\n    approval_id: body.approval_id ? String(body.approval_id) : null,\n    original_payload: body,\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-03-if-valid",
+      "name": "IF Valid Payload",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [640, 320],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-valid",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-04-if-401",
+      "name": "IF Unauthorized (401)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [880, 620],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-401",
+              "leftValue": "={{ $json.http_status }}",
+              "rightValue": 401,
+              "operator": { "type": "number", "operation": "equals" }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-05-resp-401",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1140, 560],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'unauthorized', error: $json.validation_error } }}",
+        "options": { "responseCode": 401 }
+      }
+    },
+    {
+      "id": "d1-06-dlq-invalid",
+      "name": "DLQ: Capture Invalid Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 720],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { workflow_name: '01-lead-enrichment-slack-hubspot-dlq', failed_node: 'Validate HMAC & Normalize Lead', correlation_id: $json.correlation_id, idempotency_key: '', http_status: 400, error_message: $json.validation_error, original_payload: $json.original_payload, max_attempts: 1 } }}"
+      }
+    },
+    {
+      "id": "d1-07-resp-400",
+      "name": "Respond 400 Invalid Payload",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1400, 720],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'invalid_payload', dlq_event_id: $json.id, error: $('Validate HMAC & Normalize Lead').first().json.validation_error } }}",
+        "options": { "responseCode": 400 }
+      }
+    },
+    {
+      "id": "d1-08-enrich",
+      "name": "Enrich Lead API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 260],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ENRICHMENT_API_BASE + '/enrich/lead' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "email", "value": "={{ $json.email }}" },
+            { "name": "domain", "value": "={{ $json.domain }}" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.ENRICHMENT_API_KEY }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1-09-score",
+      "name": "Score ICP & Route Tier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1140, 220],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const lead = $('Validate HMAC & Normalize Lead').first().json;\nconst enriched = $input.first().json || {};\n\nlet score = 0;\nconst emp = Number(enriched.employee_count || 0);\nif (emp >= 500) score += 35;\nelse if (emp >= 100) score += 25;\nelse if (emp >= 25) score += 15;\nelse score += 5;\n\nconst industry = String(enriched.industry || '').toLowerCase();\nif (['financial services', 'b2b saas', 'technology', 'healthcare'].includes(industry)) {\n  score += 20;\n} else if (['marketing agency', 'e-commerce'].includes(industry)) {\n  score += 12;\n}\n\nconst title = String(lead.job_title || '').toLowerCase();\nif (/(vp|chief|cto|cio|cmo|cro|head of|director|founder|ceo)/.test(title)) {\n  score += 25;\n} else if (/(manager|lead|architect|principal)/.test(title)) {\n  score += 15;\n} else {\n  score += 5;\n}\n\nif (!enriched.is_freemail) score += 10;\nif (lead.estimated_budget >= 50000) score += 15;\nelse if (lead.estimated_budget >= 15000) score += 10;\nelse if (lead.estimated_budget >= 5000) score += 5;\n\nscore = Math.min(100, Math.max(0, score));\n\nlet tier = 'NURTURE';\nif (score >= 70) tier = 'HIGH_VALUE';\nelse if (score >= 40) tier = 'STANDARD';\n\nconst company_name = enriched.company_name || lead.company_input || lead.domain;\nconst proposed_deal_value = lead.estimated_budget > 0\n  ? lead.estimated_budget\n  : (tier === 'HIGH_VALUE' ? 75000 : tier === 'STANDARD' ? 18000 : 0);\n\nconst generated_approval_id = lead.approval_id || `apr_${lead.idempotency_key.slice(0, 12)}`;\n\nreturn [{\n  json: {\n    ...lead,\n    company_name,\n    employee_count: emp,\n    estimated_arr_usd: Number(enriched.estimated_arr_usd || 0),\n    industry: enriched.industry || 'Unknown',\n    tech_stack: Array.isArray(enriched.tech_stack) ? enriched.tech_stack : [],\n    is_freemail: Boolean(enriched.is_freemail),\n    icp_score: score,\n    tier,\n    proposed_deal_value,\n    approval_id: generated_approval_id,\n    has_existing_approval_id: Boolean(lead.approval_id),\n    requires_slack_request: tier === 'HIGH_VALUE' && !lead.approval_id,\n    requires_slack_check: tier === 'HIGH_VALUE' && Boolean(lead.approval_id),\n    approval_status: tier === 'HIGH_VALUE' ? 'pending' : 'auto_approved',\n    approval_reviewer: tier === 'HIGH_VALUE' ? null : 'auto-routing',\n    approval_reason: '',\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-10-route-approval",
+      "name": "Route Approval Gate",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1380, 220],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "request_slack_approval",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-d1-req-slack",
+                    "leftValue": "={{ $json.requires_slack_request }}",
+                    "rightValue": true,
+                    "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "check_slack_decision",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-d1-check-slack",
+                    "leftValue": "={{ $json.requires_slack_check }}",
+                    "rightValue": true,
+                    "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      }
+    },
+    {
+      "id": "d1-11-slack-req",
+      "name": "Send Slack Approval Card",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 40],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: '#revops-approvals', text: `High-Value Lead Approval Required: ${$json.company_name} (ICP ${$json.icp_score}/100, $${$json.proposed_deal_value})`, blocks: [{ type: 'header', text: { type: 'plain_text', text: 'Enterprise Lead Approval Request' } }, { type: 'section', fields: [{ type: 'mrkdwn', text: `*Company:*\\n${$json.company_name}` }, { type: 'mrkdwn', text: `*Contact:*\\n${$json.first_name} ${$json.last_name} (${$json.job_title})` }, { type: 'mrkdwn', text: `*ICP Score:*\\n${$json.icp_score}/100` }, { type: 'mrkdwn', text: `*Proposed Deal:*\\n$${$json.proposed_deal_value}` }] }], metadata: { approval_id: $json.approval_id, correlation_id: $json.correlation_id, idempotency_key: $json.idempotency_key, email: $json.email, company_name: $json.company_name, icp_score: $json.icp_score, proposed_deal_value: $json.proposed_deal_value } } }}"
+      }
+    },
+    {
+      "id": "d1-12-resp-pending",
+      "name": "Respond 202 Awaiting Approval",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1900, 40],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'awaiting_slack_approval', approval_id: $('Score ICP & Route Tier').first().json.approval_id, correlation_id: $('Score ICP & Route Tier').first().json.correlation_id, icp_score: $('Score ICP & Route Tier').first().json.icp_score, tier: 'HIGH_VALUE' } }}",
+        "options": { "responseCode": 202 }
+      }
+    },
+    {
+      "id": "d1-13-slack-check",
+      "name": "Fetch Slack Approval Decision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SLACK_API_BASE + '/slack/approvals/' + $json.approval_id }}"
+      }
+    },
+    {
+      "id": "d1-14-merge-approval",
+      "name": "Merge Approval Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1900, 220],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const scored = $('Score ICP & Route Tier').first().json;\nconst approval = $input.first().json || {};\nreturn [{\n  json: {\n    ...scored,\n    approval_status: approval.status || 'pending',\n    approval_reviewer: approval.decision_by || null,\n    approval_reason: approval.decision_reason || '',\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-15-if-still-pending",
+      "name": "IF Decision Recorded",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2140, 220],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-decided",
+              "leftValue": "={{ $json.approval_status }}",
+              "rightValue": "pending",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-16-prepare-crm",
+      "name": "Prepare HubSpot Contact Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 260],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $input.first().json;\nconst deal_eligible = (item.tier === 'STANDARD') || (item.tier === 'HIGH_VALUE' && item.approval_status === 'approved');\nconst is_rejected = (item.tier === 'HIGH_VALUE' && item.approval_status === 'rejected');\nreturn [{\n  json: {\n    ...item,\n    deal_eligible,\n    is_rejected,\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-17-hs-contact-search",
+      "name": "HubSpot Contact Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2640, 260],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: $json.email }] }], properties: ['email', 'firstname', 'lastname', 'company', 'icp_score', 'lead_tier', 'external_idempotency_key'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d1-18-build-contact-req",
+      "name": "Build Contact Upsert Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2880, 260],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ctx = $('Prepare HubSpot Contact Context').first().json;\nconst search = $input.first().json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\nconst lifecyclestage = ctx.deal_eligible ? 'salesqualifiedlead' : (ctx.is_rejected ? 'other' : 'lead');\n\nreturn [{\n  json: {\n    ...ctx,\n    contact_exists: Boolean(existing),\n    existing_contact_id: existing ? existing.id : null,\n    contact_payload: {\n      properties: {\n        email: ctx.email,\n        firstname: ctx.first_name,\n        lastname: ctx.last_name,\n        jobtitle: ctx.job_title,\n        company: ctx.company_name,\n        industry: ctx.industry,\n        numberofemployees: String(ctx.employee_count),\n        icp_score: String(ctx.icp_score),\n        lead_tier: ctx.tier,\n        approval_status: ctx.approval_status,\n        lifecyclestage,\n        lead_source: ctx.source,\n        external_idempotency_key: ctx.idempotency_key,\n      }\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-19a-if-contact-exists",
+      "name": "IF Contact Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3100, 260],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-contact-exists",
+              "leftValue": "={{ $json.contact_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-19b-hs-contact-patch",
+      "name": "Update HubSpot Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3340, 180],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts/' + $json.existing_contact_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.contact_payload }}"
+      }
+    },
+    {
+      "id": "d1-19c-hs-contact-post",
+      "name": "Create HubSpot Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3340, 340],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.contact_payload }}"
+      }
+    },
+    {
+      "id": "d1-19d-contact-synced",
+      "name": "Contact Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3580, 260],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "d1-20-if-deal-eligible",
+      "name": "IF Deal Eligible",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3800, 260],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-deal-elig",
+              "leftValue": "={{ $('Prepare HubSpot Contact Context').first().json.deal_eligible }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-21-hs-deal-search",
+      "name": "HubSpot Deal Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4040, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'external_idempotency_key', operator: 'EQ', value: $('Prepare HubSpot Contact Context').first().json.idempotency_key }] }], properties: ['dealname', 'dealstage', 'amount', 'external_idempotency_key'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d1-22-build-deal-req",
+      "name": "Build Deal Upsert Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4280, 140],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ctx = $('Prepare HubSpot Contact Context').first().json;\nconst contact = $('Contact Synced').first().json;\nconst search = $input.first().json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\n\nreturn [{\n  json: {\n    contact_id: contact.id,\n    deal_exists: Boolean(existing),\n    existing_deal_id: existing ? existing.id : null,\n    deal_payload: {\n      properties: {\n        dealname: `${ctx.company_name} — ${ctx.tier === 'HIGH_VALUE' ? 'Enterprise' : 'Growth'} Automation`,\n        pipeline: 'default',\n        dealstage: ctx.tier === 'HIGH_VALUE' ? 'qualifiedtobuy' : 'appointmentscheduled',\n        amount: String(ctx.proposed_deal_value),\n        icp_score: String(ctx.icp_score),\n        lead_tier: ctx.tier,\n        primary_contact_email: ctx.email,\n        approved_by: ctx.approval_reviewer || 'auto-routing',\n        external_idempotency_key: ctx.idempotency_key,\n      }\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-23a-if-deal-exists",
+      "name": "IF Deal Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [4500, 140],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-deal-exists",
+              "leftValue": "={{ $json.deal_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-23b-hs-deal-patch",
+      "name": "Update HubSpot Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4740, 60],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/' + $json.existing_deal_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.deal_payload }}"
+      }
+    },
+    {
+      "id": "d1-23c-hs-deal-post",
+      "name": "Create HubSpot Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4740, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.deal_payload }}"
+      }
+    },
+    {
+      "id": "d1-23d-deal-synced",
+      "name": "Deal Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4980, 140],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "d1-24-hs-associate",
+      "name": "HubSpot Associate Deal & Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [5220, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v4/objects/deals/' + $json.id + '/associations/default/contacts/' + $('Contact Synced').first().json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1-25-resp-synced",
+      "name": "Respond 200 Deal Synced",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [5460, 140],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'synced_with_deal', contact_id: $('Contact Synced').first().json.id, deal_id: $('Deal Synced').first().json.id, tier: $('Prepare HubSpot Contact Context').first().json.tier, icp_score: $('Prepare HubSpot Contact Context').first().json.icp_score, idempotency_key: $('Prepare HubSpot Contact Context').first().json.idempotency_key } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "d1-26-if-rejected",
+      "name": "IF Rejected By Reviewer",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [4040, 380],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1-rejected",
+              "leftValue": "={{ $('Prepare HubSpot Contact Context').first().json.is_rejected }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1-27-hs-note",
+      "name": "HubSpot Log Rejection Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4280, 340],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/notes' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { properties: { hs_timestamp: new Date().toISOString(), hs_note_body: `Slack approval rejected by ${$('Prepare HubSpot Contact Context').first().json.approval_reviewer || 'reviewer'}: ${$('Prepare HubSpot Contact Context').first().json.approval_reason || 'No reason provided'}` }, associations: [{ to: { id: $('Contact Synced').first().json.id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] } }}"
+      }
+    },
+    {
+      "id": "d1-28-resp-rejected",
+      "name": "Respond 200 Contact Rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4540, 340],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'rejected_no_deal', contact_id: $('Contact Synced').first().json.id, note_id: $json.id, tier: 'HIGH_VALUE' } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "d1-29-resp-nurture",
+      "name": "Respond 200 Contact Only",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4280, 480],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'synced_contact_only', contact_id: $('Contact Synced').first().json.id, tier: $('Prepare HubSpot Contact Context').first().json.tier, icp_score: $('Prepare HubSpot Contact Context').first().json.icp_score } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "d1-30-format-dlq",
+      "name": "Format DLQ Envelope",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3340, 680],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const errItem = $input.first().json || {};\nconst errObj = errItem.error || {};\n\nconst normalized = $('Validate HMAC & Normalize Lead').isExecuted\n  ? ($('Validate HMAC & Normalize Lead').first().json || {})\n  : {};\nconst scored = $('Score ICP & Route Tier').isExecuted\n  ? ($('Score ICP & Route Tier').first().json || {})\n  : {};\nconst ctx = $('Prepare HubSpot Contact Context').isExecuted\n  ? ($('Prepare HubSpot Contact Context').first().json || {})\n  : {};\n\nconst replayPayload = {\n  ...normalized,\n  ...scored,\n  ...ctx,\n  needs_enrichment: !$('Score ICP & Route Tier').isExecuted,\n};\n\nconst httpStatus = Number(errObj.httpCode || errItem.http_status || 500) || 500;\nconst errorMessage = String(errObj.message || errObj.description || errItem.error_message || 'Downstream API failure');\nconst failedNode = String(errObj.node || errItem.failed_node || 'downstream_http_node');\n\nreturn [{\n  json: {\n    workflow_name: '01-lead-enrichment-slack-hubspot-dlq',\n    failed_node: failedNode,\n    correlation_id: normalized.correlation_id || 'unknown',\n    idempotency_key: normalized.idempotency_key || '',\n    http_status: httpStatus,\n    error_message: errorMessage,\n    original_payload: replayPayload,\n    max_attempts: 5,\n    initial_delay_seconds: 0,\n  }\n}];"
+      }
+    },
+    {
+      "id": "d1-31-write-dlq",
+      "name": "Write Dead-Letter Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3600, 680],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}"
+      }
+    },
+    {
+      "id": "d1-32-slack-alert",
+      "name": "Slack Ops Failure Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3860, 680],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: '#revops-alerts', text: `DLQ Captured [${$json.id}]: ${$json.failed_node} failed (HTTP ${$json.http_status}) for correlation ${$json.correlation_id}`, metadata: { dlq_event_id: $json.id, failed_node: $json.failed_node, correlation_id: $json.correlation_id } } }}"
+      }
+    },
+    {
+      "id": "d1-33-resp-dlq",
+      "name": "Respond 502 Queued to DLQ",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4120, 680],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'queued_to_dlq', dlq_event_id: $('Write Dead-Letter Queue').first().json.id, failed_node: $('Format DLQ Envelope').first().json.failed_node, correlation_id: $('Format DLQ Envelope').first().json.correlation_id } }}",
+        "options": { "responseCode": 502 }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Inbound Lead": {
+      "main": [[{ "node": "Validate HMAC & Normalize Lead", "type": "main", "index": 0 }]]
+    },
+    "Validate HMAC & Normalize Lead": {
+      "main": [[{ "node": "IF Valid Payload", "type": "main", "index": 0 }]]
+    },
+    "IF Valid Payload": {
+      "main": [
+        [{ "node": "Enrich Lead API", "type": "main", "index": 0 }],
+        [{ "node": "IF Unauthorized (401)", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Unauthorized (401)": {
+      "main": [
+        [{ "node": "Respond 401 Unauthorized", "type": "main", "index": 0 }],
+        [{ "node": "DLQ: Capture Invalid Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "DLQ: Capture Invalid Payload": {
+      "main": [[{ "node": "Respond 400 Invalid Payload", "type": "main", "index": 0 }]]
+    },
+    "Enrich Lead API": {
+      "main": [
+        [{ "node": "Score ICP & Route Tier", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Score ICP & Route Tier": {
+      "main": [[{ "node": "Route Approval Gate", "type": "main", "index": 0 }]]
+    },
+    "Route Approval Gate": {
+      "main": [
+        [{ "node": "Send Slack Approval Card", "type": "main", "index": 0 }],
+        [{ "node": "Fetch Slack Approval Decision", "type": "main", "index": 0 }],
+        [{ "node": "Prepare HubSpot Contact Context", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Slack Approval Card": {
+      "main": [
+        [{ "node": "Respond 202 Awaiting Approval", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch Slack Approval Decision": {
+      "main": [
+        [{ "node": "Merge Approval Decision", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Merge Approval Decision": {
+      "main": [[{ "node": "IF Decision Recorded", "type": "main", "index": 0 }]]
+    },
+    "IF Decision Recorded": {
+      "main": [
+        [{ "node": "Prepare HubSpot Contact Context", "type": "main", "index": 0 }],
+        [{ "node": "Respond 202 Awaiting Approval", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare HubSpot Contact Context": {
+      "main": [[{ "node": "HubSpot Contact Search", "type": "main", "index": 0 }]]
+    },
+    "HubSpot Contact Search": {
+      "main": [
+        [{ "node": "Build Contact Upsert Payload", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Contact Upsert Payload": {
+      "main": [[{ "node": "IF Contact Exists", "type": "main", "index": 0 }]]
+    },
+    "IF Contact Exists": {
+      "main": [
+        [{ "node": "Update HubSpot Contact", "type": "main", "index": 0 }],
+        [{ "node": "Create HubSpot Contact", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update HubSpot Contact": {
+      "main": [
+        [{ "node": "Contact Synced", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create HubSpot Contact": {
+      "main": [
+        [{ "node": "Contact Synced", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Contact Synced": {
+      "main": [[{ "node": "IF Deal Eligible", "type": "main", "index": 0 }]]
+    },
+    "IF Deal Eligible": {
+      "main": [
+        [{ "node": "HubSpot Deal Search", "type": "main", "index": 0 }],
+        [{ "node": "IF Rejected By Reviewer", "type": "main", "index": 0 }]
+      ]
+    },
+    "HubSpot Deal Search": {
+      "main": [
+        [{ "node": "Build Deal Upsert Payload", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Deal Upsert Payload": {
+      "main": [[{ "node": "IF Deal Exists", "type": "main", "index": 0 }]]
+    },
+    "IF Deal Exists": {
+      "main": [
+        [{ "node": "Update HubSpot Deal", "type": "main", "index": 0 }],
+        [{ "node": "Create HubSpot Deal", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update HubSpot Deal": {
+      "main": [
+        [{ "node": "Deal Synced", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create HubSpot Deal": {
+      "main": [
+        [{ "node": "Deal Synced", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Deal Synced": {
+      "main": [[{ "node": "HubSpot Associate Deal & Contact", "type": "main", "index": 0 }]]
+    },
+    "HubSpot Associate Deal & Contact": {
+      "main": [
+        [{ "node": "Respond 200 Deal Synced", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Rejected By Reviewer": {
+      "main": [
+        [{ "node": "HubSpot Log Rejection Note", "type": "main", "index": 0 }],
+        [{ "node": "Respond 200 Contact Only", "type": "main", "index": 0 }]
+      ]
+    },
+    "HubSpot Log Rejection Note": {
+      "main": [
+        [{ "node": "Respond 200 Contact Rejected", "type": "main", "index": 0 }],
+        [{ "node": "Format DLQ Envelope", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format DLQ Envelope": {
+      "main": [[{ "node": "Write Dead-Letter Queue", "type": "main", "index": 0 }]]
+    },
+    "Write Dead-Letter Queue": {
+      "main": [[{ "node": "Slack Ops Failure Alert", "type": "main", "index": 0 }]]
+    },
+    "Slack Ops Failure Alert": {
+      "main": [[{ "node": "Respond 502 Queued to DLQ", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "versionId": "1.1.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [{ "name": "hubspot" }, { "name": "slack" }, { "name": "dlq" }, { "name": "revops" }]
+}

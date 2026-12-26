@@ -1,0 +1,43 @@
+services:
+  sandbox-api:
+    image: python:3.10-slim
+    working_dir: /app
+    volumes:
+      - ./sandbox:/app/sandbox:ro
+    command: >
+      sh -c "pip install --no-cache-dir fastapi uvicorn httpx &&
+             uvicorn sandbox.server:app --host 0.0.0.0 --port 8787"
+    ports:
+      - "8787:8787"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    depends_on:
+      sandbox-api:
+        condition: service_healthy
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      - WEBHOOK_HMAC_SECRET=${WEBHOOK_HMAC_SECRET:-sandbox-demo-hmac-secret}
+      - HUBSPOT_API_BASE=${HUBSPOT_API_BASE:-http://sandbox-api:8787}
+      - HUBSPOT_ACCESS_TOKEN=${HUBSPOT_ACCESS_TOKEN:-pat-sandbox-demo-token}
+      - ENRICHMENT_API_BASE=${ENRICHMENT_API_BASE:-http://sandbox-api:8787}
+      - ENRICHMENT_API_KEY=${ENRICHMENT_API_KEY:-enrich-sandbox-demo-key}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-http://sandbox-api:8787/slack/webhook}
+      - SLACK_API_BASE=${SLACK_API_BASE:-http://sandbox-api:8787}
+      - DLQ_API_BASE=${DLQ_API_BASE:-http://sandbox-api:8787}
+      - DLQ_IGNORE_SCHEDULE=${DLQ_IGNORE_SCHEDULE:-false}
+      - TARGET_CPA_USD=${TARGET_CPA_USD:-250}
+    volumes:
+      - ./workflows:/home/node/workflows:ro

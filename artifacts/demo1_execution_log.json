@@ -1,0 +1,1126 @@
+{
+  "scenarios": [
+    {
+      "name": "High-Value Enterprise Lead -> Slack Approval -> HubSpot Deal",
+      "initial_run": {
+        "execution_id": "exec_28afdf116f99",
+        "workflow_name": "Demo 1 \u2014 Lead Enrichment + Slack Approval + HubSpot Deal Sync (with DLQ)",
+        "trigger_node": "Webhook: Inbound Lead",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Inbound Lead",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Validate HMAC & Normalize Lead",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.11,
+            "error": null
+          },
+          {
+            "node": "IF Valid Payload",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.51,
+            "error": null
+          },
+          {
+            "node": "Enrich Lead API",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.22,
+            "error": null
+          },
+          {
+            "node": "Score ICP & Route Tier",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.03,
+            "error": null
+          },
+          {
+            "node": "Route Approval Gate",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 57.48,
+            "error": null
+          },
+          {
+            "node": "Send Slack Approval Card",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.26,
+            "error": null
+          },
+          {
+            "node": "Respond 202 Awaiting Approval",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.3,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 202,
+          "body": {
+            "status": "awaiting_slack_approval",
+            "approval_id": "apr_9e34d2bed633",
+            "correlation_id": "corr_9e34d2bed633",
+            "icp_score": 100,
+            "tier": "HIGH_VALUE"
+          }
+        },
+        "errors": []
+      },
+      "resumed_run": {
+        "execution_id": "exec_fafcae16f2c7",
+        "workflow_name": "Demo 1 \u2014 Lead Enrichment + Slack Approval + HubSpot Deal Sync (with DLQ)",
+        "trigger_node": "Webhook: Inbound Lead",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Inbound Lead",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Validate HMAC & Normalize Lead",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.8,
+            "error": null
+          },
+          {
+            "node": "IF Valid Payload",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.92,
+            "error": null
+          },
+          {
+            "node": "Enrich Lead API",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.98,
+            "error": null
+          },
+          {
+            "node": "Score ICP & Route Tier",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.56,
+            "error": null
+          },
+          {
+            "node": "Route Approval Gate",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 135.67,
+            "error": null
+          },
+          {
+            "node": "Fetch Slack Approval Decision",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.0,
+            "error": null
+          },
+          {
+            "node": "Merge Approval Decision",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.64,
+            "error": null
+          },
+          {
+            "node": "IF Decision Recorded",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.83,
+            "error": null
+          },
+          {
+            "node": "Prepare HubSpot Contact Context",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.79,
+            "error": null
+          },
+          {
+            "node": "HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.94,
+            "error": null
+          },
+          {
+            "node": "Build Contact Upsert Payload",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.5,
+            "error": null
+          },
+          {
+            "node": "IF Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.95,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.37,
+            "error": null
+          },
+          {
+            "node": "Contact Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.68,
+            "error": null
+          },
+          {
+            "node": "IF Deal Eligible",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 66.34,
+            "error": null
+          },
+          {
+            "node": "HubSpot Deal Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.23,
+            "error": null
+          },
+          {
+            "node": "Build Deal Upsert Payload",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.73,
+            "error": null
+          },
+          {
+            "node": "IF Deal Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.85,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Deal",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.59,
+            "error": null
+          },
+          {
+            "node": "Deal Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.37,
+            "error": null
+          },
+          {
+            "node": "HubSpot Associate Deal & Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.57,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Deal Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.42,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "synced_with_deal",
+            "contact_id": "1002",
+            "deal_id": "1003",
+            "tier": "HIGH_VALUE",
+            "icp_score": 100,
+            "idempotency_key": "9e34d2bed6337e96e6adfd8e"
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "HubSpot 500 Outage -> DLQ Capture -> Automated Replay Recovery",
+      "outage_run": {
+        "execution_id": "exec_3d2b31a364fd",
+        "workflow_name": "Demo 1 \u2014 Lead Enrichment + Slack Approval + HubSpot Deal Sync (with DLQ)",
+        "trigger_node": "Webhook: Inbound Lead",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Inbound Lead",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Validate HMAC & Normalize Lead",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 72.7,
+            "error": null
+          },
+          {
+            "node": "IF Valid Payload",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 82.98,
+            "error": null
+          },
+          {
+            "node": "Enrich Lead API",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 71.78,
+            "error": null
+          },
+          {
+            "node": "Score ICP & Route Tier",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 67.42,
+            "error": null
+          },
+          {
+            "node": "Route Approval Gate",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 131.79,
+            "error": null
+          },
+          {
+            "node": "Prepare HubSpot Contact Context",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.99,
+            "error": null
+          },
+          {
+            "node": "HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 65.65,
+            "error": null
+          },
+          {
+            "node": "Build Contact Upsert Payload",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 71.16,
+            "error": null
+          },
+          {
+            "node": "IF Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 65.22,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 68.09,
+            "error": null
+          },
+          {
+            "node": "Contact Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.3,
+            "error": null
+          },
+          {
+            "node": "IF Deal Eligible",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.89,
+            "error": null
+          },
+          {
+            "node": "HubSpot Deal Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 3,
+            "duration_ms": 100.53,
+            "error": "HTTP 500: {'status': 'error', 'message': 'Simulated HubSpot 500', 'category': 'INJECTED_SANDBOX_FAULT'}"
+          },
+          {
+            "node": "Format DLQ Envelope",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.87,
+            "error": null
+          },
+          {
+            "node": "Write Dead-Letter Queue",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.37,
+            "error": null
+          },
+          {
+            "node": "Slack Ops Failure Alert",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.17,
+            "error": null
+          },
+          {
+            "node": "Respond 502 Queued to DLQ",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.3,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 502,
+          "body": {
+            "status": "queued_to_dlq",
+            "dlq_event_id": "dlq_1005",
+            "failed_node": "HubSpot Deal Search",
+            "correlation_id": "corr_b6a09815160e"
+          }
+        },
+        "errors": [
+          {
+            "node": "HubSpot Deal Search",
+            "error": "HTTP 500: {'status': 'error', 'message': 'Simulated HubSpot 500', 'category': 'INJECTED_SANDBOX_FAULT'}"
+          }
+        ]
+      },
+      "dlq_replay_run": {
+        "execution_id": "exec_6b73ed594a32",
+        "workflow_name": "Demo 1b \u2014 Dead-Letter Queue Retry & Poison-Pill Escalation Worker",
+        "trigger_node": "Schedule Trigger (Every 5 Min)",
+        "nodes_executed": [
+          {
+            "node": "Schedule Trigger (Every 5 Min)",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Fetch Due DLQ Events",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.41,
+            "error": null
+          },
+          {
+            "node": "Split DLQ Events",
+            "type": "n8n-nodes-base.splitOut",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Prepare Replay Item",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.12,
+            "error": null
+          },
+          {
+            "node": "IF Retryable Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.71,
+            "error": null
+          },
+          {
+            "node": "Replay: HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 60.96,
+            "error": null
+          },
+          {
+            "node": "Replay: Build Contact Upsert",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.53,
+            "error": null
+          },
+          {
+            "node": "IF Replay Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.66,
+            "error": null
+          },
+          {
+            "node": "Replay: Update Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.39,
+            "error": null
+          },
+          {
+            "node": "Replay: Contact Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.43,
+            "error": null
+          },
+          {
+            "node": "IF Replay Deal Eligible",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.31,
+            "error": null
+          },
+          {
+            "node": "Replay: HubSpot Deal Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.34,
+            "error": null
+          },
+          {
+            "node": "Replay: Build Deal Upsert",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.35,
+            "error": null
+          },
+          {
+            "node": "IF Replay Deal Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.05,
+            "error": null
+          },
+          {
+            "node": "Replay: Create Deal",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.33,
+            "error": null
+          },
+          {
+            "node": "Replay: Deal Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 56.94,
+            "error": null
+          },
+          {
+            "node": "Replay: Associate Deal & Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 60.64,
+            "error": null
+          },
+          {
+            "node": "Mark DLQ Resolved (Deal)",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.51,
+            "error": null
+          },
+          {
+            "node": "Slack Ops Recovery Notice",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.0,
+            "error": null
+          }
+        ],
+        "webhook_response": null,
+        "errors": []
+      }
+    }
+  ],
+  "final_sandbox_state": {
+    "contacts": {
+      "1002": {
+        "id": "1002",
+        "properties": {
+          "email": "elena.vance@enterprise-fin.io",
+          "firstname": "Elena",
+          "lastname": "Vance",
+          "jobtitle": "VP of Engineering",
+          "company": "Meridian Financial Systems",
+          "industry": "Financial Services",
+          "numberofemployees": "850",
+          "icp_score": "100",
+          "lead_tier": "HIGH_VALUE",
+          "approval_status": "approved",
+          "lifecyclestage": "salesqualifiedlead",
+          "lead_source": "demo_request",
+          "external_idempotency_key": "9e34d2bed6337e96e6adfd8e"
+        },
+        "createdAt": "2026-12-26T19:08:53.290225Z",
+        "updatedAt": "2026-12-26T19:08:53.290225Z"
+      },
+      "1004": {
+        "id": "1004",
+        "properties": {
+          "email": "ops@smb-studio.co",
+          "firstname": "Maya",
+          "lastname": "Lin",
+          "jobtitle": "Operations Manager",
+          "company": "Harbor Creative Studio",
+          "industry": "Marketing Agency",
+          "numberofemployees": "42",
+          "icp_score": "62",
+          "lead_tier": "STANDARD",
+          "approval_status": "auto_approved",
+          "lifecyclestage": "salesqualifiedlead",
+          "lead_source": "website_form",
+          "external_idempotency_key": "b6a09815160e497cc923bd53",
+          "replayed_from_dlq": "true"
+        },
+        "createdAt": "2026-12-26T19:08:54.627677Z",
+        "updatedAt": "2026-12-26T19:08:55.521334Z"
+      }
+    },
+    "deals": {
+      "1003": {
+        "id": "1003",
+        "properties": {
+          "dealname": "Meridian Financial Systems \u2014 Enterprise Automation",
+          "pipeline": "default",
+          "dealstage": "qualifiedtobuy",
+          "amount": "90000",
+          "icp_score": "100",
+          "lead_tier": "HIGH_VALUE",
+          "primary_contact_email": "elena.vance@enterprise-fin.io",
+          "approved_by": "vp-sales@company.com",
+          "external_idempotency_key": "9e34d2bed6337e96e6adfd8e"
+        },
+        "createdAt": "2026-12-26T19:08:53.671362Z",
+        "updatedAt": "2026-12-26T19:08:53.671362Z"
+      },
+      "1007": {
+        "id": "1007",
+        "properties": {
+          "dealname": "Harbor Creative Studio \u2014 Growth Automation",
+          "pipeline": "default",
+          "dealstage": "appointmentscheduled",
+          "amount": "18000",
+          "icp_score": "62",
+          "lead_tier": "STANDARD",
+          "primary_contact_email": "ops@smb-studio.co",
+          "external_idempotency_key": "b6a09815160e497cc923bd53",
+          "replayed_from_dlq": "true"
+        },
+        "createdAt": "2026-12-26T19:08:55.882407Z",
+        "updatedAt": "2026-12-26T19:08:55.882407Z"
+      }
+    },
+    "notes": {},
+    "ad_spend": {},
+    "associations": [
+      {
+        "fromObjectTypeId": "0-3",
+        "fromObjectId": "1003",
+        "toObjectTypeId": "0-1",
+        "toObjectId": "1002",
+        "labels": [
+          "deal_to_contact"
+        ],
+        "createdAt": "2026-12-26T19:08:53.797058Z"
+      },
+      {
+        "fromObjectTypeId": "0-3",
+        "fromObjectId": "1007",
+        "toObjectTypeId": "0-1",
+        "toObjectId": "1004",
+        "labels": [
+          "deal_to_contact"
+        ],
+        "createdAt": "2026-12-26T19:08:56.000342Z"
+      }
+    ],
+    "slack_messages": [
+      {
+        "id": "msg_1001",
+        "ts": "2026-12-26T19:08:52.364705Z",
+        "channel": "#revops-approvals",
+        "text": "High-Value Lead Approval Required: Meridian Financial Systems (ICP 100/100, $90000)",
+        "blocks": [
+          {
+            "type": "header",
+            "text": {
+              "type": "plain_text",
+              "text": "Enterprise Lead Approval Request"
+            }
+          },
+          {
+            "type": "section",
+            "fields": [
+              {
+                "type": "mrkdwn",
+                "text": "*Company:*\nMeridian Financial Systems"
+              },
+              {
+                "type": "mrkdwn",
+                "text": "*Contact:*\nElena Vance (VP of Engineering)"
+              },
+              {
+                "type": "mrkdwn",
+                "text": "*ICP Score:*\n100/100"
+              },
+              {
+                "type": "mrkdwn",
+                "text": "*Proposed Deal:*\n$90000"
+              }
+            ]
+          }
+        ],
+        "metadata": {
+          "approval_id": "apr_9e34d2bed633",
+          "correlation_id": "corr_9e34d2bed633",
+          "idempotency_key": "9e34d2bed6337e96e6adfd8e",
+          "email": "elena.vance@enterprise-fin.io",
+          "company_name": "Meridian Financial Systems",
+          "icp_score": 100,
+          "proposed_deal_value": 90000
+        }
+      },
+      {
+        "id": "msg_1006",
+        "ts": "2026-12-26T19:08:55.041440Z",
+        "channel": "#revops-alerts",
+        "text": "DLQ Captured [dlq_1005]: HubSpot Deal Search failed (HTTP 500) for correlation corr_b6a09815160e",
+        "blocks": [],
+        "metadata": {
+          "dlq_event_id": "dlq_1005",
+          "failed_node": "HubSpot Deal Search",
+          "correlation_id": "corr_b6a09815160e"
+        }
+      },
+      {
+        "id": "msg_1008",
+        "ts": "2026-12-26T19:08:56.123687Z",
+        "channel": "#revops-alerts",
+        "text": "DLQ Recovered [dlq_1005]: Replayed to HubSpot Contact 1004 & Deal 1007",
+        "blocks": [],
+        "metadata": {
+          "dlq_event_id": "dlq_1005",
+          "status": "resolved"
+        }
+      }
+    ],
+    "approvals": {
+      "apr_9e34d2bed633": {
+        "approval_id": "apr_9e34d2bed633",
+        "status": "approved",
+        "created_at": "2026-12-26T19:08:52.364705Z",
+        "message_id": "msg_1001",
+        "metadata": {
+          "approval_id": "apr_9e34d2bed633",
+          "correlation_id": "corr_9e34d2bed633",
+          "idempotency_key": "9e34d2bed6337e96e6adfd8e",
+          "email": "elena.vance@enterprise-fin.io",
+          "company_name": "Meridian Financial Systems",
+          "icp_score": 100,
+          "proposed_deal_value": 90000
+        },
+        "decision_by": "vp-sales@company.com",
+        "decision_reason": "Enterprise ICP match",
+        "decided_at": "2026-12-26T19:08:52.426005Z"
+      }
+    },
+    "dlq_events": {
+      "dlq_1005": {
+        "id": "dlq_1005",
+        "workflow_name": "01-lead-enrichment-slack-hubspot-dlq",
+        "failed_node": "HubSpot Deal Search",
+        "correlation_id": "corr_b6a09815160e",
+        "idempotency_key": "b6a09815160e497cc923bd53",
+        "http_status": 500,
+        "error_message": "HTTP 500: {'status': 'error', 'message': 'Simulated HubSpot 500', 'category': 'INJECTED_SANDBOX_FAULT'}",
+        "original_payload": {
+          "is_valid": true,
+          "http_status": 200,
+          "correlation_id": "corr_b6a09815160e",
+          "idempotency_key": "b6a09815160e497cc923bd53",
+          "email": "ops@smb-studio.co",
+          "domain": "smb-studio.co",
+          "first_name": "Maya",
+          "last_name": "Lin",
+          "job_title": "Operations Manager",
+          "company_input": "",
+          "source": "website_form",
+          "campaign": "q4_organic",
+          "estimated_budget": 18000,
+          "approval_id": "apr_b6a09815160e",
+          "original_payload": {
+            "email": "ops@smb-studio.co",
+            "first_name": "Maya",
+            "last_name": "Lin",
+            "job_title": "Operations Manager",
+            "campaign": "q4_organic",
+            "estimated_budget": 18000
+          },
+          "company_name": "Harbor Creative Studio",
+          "employee_count": 42,
+          "estimated_arr_usd": 3200000,
+          "industry": "Marketing Agency",
+          "tech_stack": [
+            "HubSpot",
+            "Slack",
+            "Webflow"
+          ],
+          "is_freemail": false,
+          "icp_score": 62,
+          "tier": "STANDARD",
+          "proposed_deal_value": 18000,
+          "has_existing_approval_id": false,
+          "requires_slack_request": false,
+          "requires_slack_check": false,
+          "approval_status": "auto_approved",
+          "approval_reviewer": "auto-routing",
+          "approval_reason": "",
+          "deal_eligible": true,
+          "is_rejected": false,
+          "needs_enrichment": false
+        },
+        "attempt_count": 1,
+        "max_attempts": 5,
+        "status": "resolved",
+        "created_at": "2026-12-26T19:08:54.978892Z",
+        "next_retry_at": "2026-12-26T19:08:54.978892Z",
+        "resolved_at": "2026-12-26T19:08:56.061970Z",
+        "resolution_meta": {
+          "contact_id": "1004",
+          "deal_id": "1007",
+          "mode": "contact_and_deal"
+        }
+      }
+    },
+    "faults": [],
+    "request_count": 26
+  }
+}

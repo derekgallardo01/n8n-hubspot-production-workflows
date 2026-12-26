@@ -1,0 +1,1541 @@
+{
+  "events": [
+    {
+      "label": "Touch 1: Meta Retargeting Lead Form",
+      "run": {
+        "execution_id": "exec_90a8c7a0400f",
+        "workflow_name": "Demo 2 \u2014 Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+        "trigger_node": "Webhook: Paid Ads Event",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Paid Ads Event",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Verify HMAC & Normalize Ads Event",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.95,
+            "error": null
+          },
+          {
+            "node": "IF Valid Ads Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.22,
+            "error": null
+          },
+          {
+            "node": "Route Event Kind",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 120.28,
+            "error": null
+          },
+          {
+            "node": "HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.91,
+            "error": null
+          },
+          {
+            "node": "Compute Multi-Touch Attribution",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.81,
+            "error": null
+          },
+          {
+            "node": "IF Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.17,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Contact Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.2,
+            "error": null
+          },
+          {
+            "node": "Contact Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.95,
+            "error": null
+          },
+          {
+            "node": "Search Contact Deals",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.04,
+            "error": null
+          },
+          {
+            "node": "Prepare Deal Attribution Sync",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.63,
+            "error": null
+          },
+          {
+            "node": "IF Should Sync Deal",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.48,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Contact Attribution Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.67,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "attribution_synced_contact_only",
+            "contact_id": "1001",
+            "first_touch": {
+              "channel": "meta_ads",
+              "campaign_id": "camp_meta_retarget",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_meta_retarget",
+              "utm_content": "",
+              "event_type": "lead_form",
+              "ts": "2026-12-10T10:00:00.000Z"
+            },
+            "last_touch": {
+              "channel": "meta_ads",
+              "campaign_id": "camp_meta_retarget",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_meta_retarget",
+              "utm_content": "",
+              "event_type": "lead_form",
+              "ts": "2026-12-10T10:00:00.000Z"
+            },
+            "touchpoint_count": 1,
+            "linear": {
+              "by_channel": {
+                "meta_ads": 1
+              },
+              "by_campaign": {
+                "camp_meta_retarget": 1
+              }
+            },
+            "time_decay": {
+              "half_life_days": 7,
+              "by_channel": {
+                "meta_ads": 1
+              },
+              "by_campaign": {
+                "camp_meta_retarget": 1
+              }
+            }
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "label": "Touch 2: LinkedIn ABM Demo Booked ($24K Deal)",
+      "run": {
+        "execution_id": "exec_0656154b2841",
+        "workflow_name": "Demo 2 \u2014 Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+        "trigger_node": "Webhook: Paid Ads Event",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Paid Ads Event",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Verify HMAC & Normalize Ads Event",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.34,
+            "error": null
+          },
+          {
+            "node": "IF Valid Ads Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.71,
+            "error": null
+          },
+          {
+            "node": "Route Event Kind",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 118.47,
+            "error": null
+          },
+          {
+            "node": "HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.58,
+            "error": null
+          },
+          {
+            "node": "Compute Multi-Touch Attribution",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.72,
+            "error": null
+          },
+          {
+            "node": "IF Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.22,
+            "error": null
+          },
+          {
+            "node": "Update HubSpot Contact Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.25,
+            "error": null
+          },
+          {
+            "node": "Contact Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.27,
+            "error": null
+          },
+          {
+            "node": "Search Contact Deals",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.48,
+            "error": null
+          },
+          {
+            "node": "Prepare Deal Attribution Sync",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.34,
+            "error": null
+          },
+          {
+            "node": "IF Should Sync Deal",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.08,
+            "error": null
+          },
+          {
+            "node": "IF Deal Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.39,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Deal Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.92,
+            "error": null
+          },
+          {
+            "node": "Deal Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.42,
+            "error": null
+          },
+          {
+            "node": "Associate Attributed Deal & Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 68.35,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Attribution + Deal Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 67.17,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "attribution_synced_with_deal",
+            "contact_id": "1001",
+            "deal_id": "1002",
+            "first_touch": {
+              "channel": "meta_ads",
+              "campaign_id": "camp_meta_retarget",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_meta_retarget",
+              "utm_content": "",
+              "event_type": "lead_form",
+              "ts": "2026-12-10T10:00:00.000Z"
+            },
+            "last_touch": {
+              "channel": "linkedin_ads",
+              "campaign_id": "camp_li_abm",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_li_abm",
+              "utm_content": "",
+              "event_type": "demo_booked",
+              "ts": "2026-12-17T10:00:00.000Z"
+            },
+            "touchpoint_count": 2,
+            "linear": {
+              "by_channel": {
+                "meta_ads": 0.5,
+                "linkedin_ads": 0.5
+              },
+              "by_campaign": {
+                "camp_meta_retarget": 0.5,
+                "camp_li_abm": 0.5
+              }
+            },
+            "time_decay": {
+              "half_life_days": 7,
+              "by_channel": {
+                "meta_ads": 0.3333,
+                "linkedin_ads": 0.6667
+              },
+              "by_campaign": {
+                "camp_meta_retarget": 0.3333,
+                "camp_li_abm": 0.6667
+              }
+            }
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "label": "Touch 3: Delayed Google Ads First-Touch Backfill (Dec 3)",
+      "run": {
+        "execution_id": "exec_ece10f61aa7b",
+        "workflow_name": "Demo 2 \u2014 Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+        "trigger_node": "Webhook: Paid Ads Event",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Paid Ads Event",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Verify HMAC & Normalize Ads Event",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 65.36,
+            "error": null
+          },
+          {
+            "node": "IF Valid Ads Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.52,
+            "error": null
+          },
+          {
+            "node": "Route Event Kind",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 118.94,
+            "error": null
+          },
+          {
+            "node": "HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.6,
+            "error": null
+          },
+          {
+            "node": "Compute Multi-Touch Attribution",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.53,
+            "error": null
+          },
+          {
+            "node": "IF Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.99,
+            "error": null
+          },
+          {
+            "node": "Update HubSpot Contact Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.18,
+            "error": null
+          },
+          {
+            "node": "Contact Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.39,
+            "error": null
+          },
+          {
+            "node": "Search Contact Deals",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 60.63,
+            "error": null
+          },
+          {
+            "node": "Prepare Deal Attribution Sync",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.36,
+            "error": null
+          },
+          {
+            "node": "IF Should Sync Deal",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.73,
+            "error": null
+          },
+          {
+            "node": "IF Deal Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.17,
+            "error": null
+          },
+          {
+            "node": "Update HubSpot Deal Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.45,
+            "error": null
+          },
+          {
+            "node": "Deal Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.07,
+            "error": null
+          },
+          {
+            "node": "Associate Attributed Deal & Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 60.95,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Attribution + Deal Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.06,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "attribution_synced_with_deal",
+            "contact_id": "1001",
+            "deal_id": "1002",
+            "first_touch": {
+              "channel": "google_ads",
+              "campaign_id": "camp_google_q4",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_google_q4",
+              "utm_content": "",
+              "event_type": "lead_form",
+              "ts": "2026-12-03T10:00:00.000Z"
+            },
+            "last_touch": {
+              "channel": "linkedin_ads",
+              "campaign_id": "camp_li_abm",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_li_abm",
+              "utm_content": "",
+              "event_type": "demo_booked",
+              "ts": "2026-12-17T10:00:00.000Z"
+            },
+            "touchpoint_count": 3,
+            "linear": {
+              "by_channel": {
+                "google_ads": 0.3334,
+                "meta_ads": 0.3333,
+                "linkedin_ads": 0.3333
+              },
+              "by_campaign": {
+                "camp_google_q4": 0.3334,
+                "camp_meta_retarget": 0.3333,
+                "camp_li_abm": 0.3333
+              }
+            },
+            "time_decay": {
+              "half_life_days": 7,
+              "by_channel": {
+                "google_ads": 0.1429,
+                "meta_ads": 0.2857,
+                "linkedin_ads": 0.5714
+              },
+              "by_campaign": {
+                "camp_google_q4": 0.1429,
+                "camp_meta_retarget": 0.2857,
+                "camp_li_abm": 0.5714
+              }
+            }
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "label": "Touch 4: LinkedIn Closed-Won ($24K)",
+      "run": {
+        "execution_id": "exec_ae5a310dabac",
+        "workflow_name": "Demo 2 \u2014 Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+        "trigger_node": "Webhook: Paid Ads Event",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Paid Ads Event",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Verify HMAC & Normalize Ads Event",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.08,
+            "error": null
+          },
+          {
+            "node": "IF Valid Ads Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.8,
+            "error": null
+          },
+          {
+            "node": "Route Event Kind",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 119.55,
+            "error": null
+          },
+          {
+            "node": "HubSpot Contact Search",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.54,
+            "error": null
+          },
+          {
+            "node": "Compute Multi-Touch Attribution",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.16,
+            "error": null
+          },
+          {
+            "node": "IF Contact Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.2,
+            "error": null
+          },
+          {
+            "node": "Update HubSpot Contact Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.95,
+            "error": null
+          },
+          {
+            "node": "Contact Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.75,
+            "error": null
+          },
+          {
+            "node": "Search Contact Deals",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.5,
+            "error": null
+          },
+          {
+            "node": "Prepare Deal Attribution Sync",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.57,
+            "error": null
+          },
+          {
+            "node": "IF Should Sync Deal",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.81,
+            "error": null
+          },
+          {
+            "node": "IF Deal Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.36,
+            "error": null
+          },
+          {
+            "node": "Update HubSpot Deal Attribution",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.08,
+            "error": null
+          },
+          {
+            "node": "Deal Attribution Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.25,
+            "error": null
+          },
+          {
+            "node": "Associate Attributed Deal & Contact",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 61.99,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Attribution + Deal Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.45,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "attribution_synced_with_deal",
+            "contact_id": "1001",
+            "deal_id": "1002",
+            "first_touch": {
+              "channel": "google_ads",
+              "campaign_id": "camp_google_q4",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_google_q4",
+              "utm_content": "",
+              "event_type": "lead_form",
+              "ts": "2026-12-03T10:00:00.000Z"
+            },
+            "last_touch": {
+              "channel": "linkedin_ads",
+              "campaign_id": "camp_li_abm",
+              "utm_medium": "cpc",
+              "utm_campaign": "camp_li_abm",
+              "utm_content": "",
+              "event_type": "deal_closed_won",
+              "ts": "2026-12-17T18:00:00.000Z"
+            },
+            "touchpoint_count": 4,
+            "linear": {
+              "by_channel": {
+                "google_ads": 0.25,
+                "meta_ads": 0.25,
+                "linkedin_ads": 0.5
+              },
+              "by_campaign": {
+                "camp_google_q4": 0.25,
+                "camp_meta_retarget": 0.25,
+                "camp_li_abm": 0.5
+              }
+            },
+            "time_decay": {
+              "half_life_days": 7,
+              "by_channel": {
+                "google_ads": 0.0898,
+                "meta_ads": 0.1796,
+                "linkedin_ads": 0.7306
+              },
+              "by_campaign": {
+                "camp_google_q4": 0.0898,
+                "camp_meta_retarget": 0.1796,
+                "camp_li_abm": 0.7306
+              }
+            }
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "label": "Spend Sync: Google Ads ($500 via cost_micros) -> ROAS Rollup",
+      "run": {
+        "execution_id": "exec_c6efe2c73387",
+        "workflow_name": "Demo 2 \u2014 Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+        "trigger_node": "Webhook: Paid Ads Event",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Paid Ads Event",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Verify HMAC & Normalize Ads Event",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.3,
+            "error": null
+          },
+          {
+            "node": "IF Valid Ads Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.42,
+            "error": null
+          },
+          {
+            "node": "Route Event Kind",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 60.64,
+            "error": null
+          },
+          {
+            "node": "Search Existing Ad Spend Snapshot",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.61,
+            "error": null
+          },
+          {
+            "node": "Build Ad Spend Upsert",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.96,
+            "error": null
+          },
+          {
+            "node": "IF Ad Spend Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 58.88,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Ad Spend",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.02,
+            "error": null
+          },
+          {
+            "node": "Ad Spend Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.6,
+            "error": null
+          },
+          {
+            "node": "Fetch All Spend For Campaign",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 64.23,
+            "error": null
+          },
+          {
+            "node": "Fetch All Deals For Rollup",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 65.71,
+            "error": null
+          },
+          {
+            "node": "Compute Campaign CPL, CAC & ROAS",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.11,
+            "error": null
+          },
+          {
+            "node": "Patch Ad Spend Rollup",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 68.74,
+            "error": null
+          },
+          {
+            "node": "IF CPA Anomaly Detected",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.49,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Spend Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 64.21,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "ad_spend_synced",
+            "spend_record_id": "1003",
+            "campaign_id": "camp_google_q4",
+            "platform": "google_ads",
+            "spend_date": "2026-12-17",
+            "total_spend_usd": 500,
+            "attributed_deals": 0.0898,
+            "closed_won_deals": 0.0898,
+            "attributed_revenue_usd": 2155.2,
+            "cpl": 5567.93,
+            "cac": 5567.93,
+            "roas": 4.3104,
+            "cpa_alert_threshold": 8000,
+            "effective_cpa": 5567.93,
+            "cpa_anomaly": false
+          }
+        },
+        "errors": []
+      }
+    },
+    {
+      "label": "Spend Sync: Meta Broad Waste ($1,800, 0 Conv) -> CPA Anomaly Alert",
+      "run": {
+        "execution_id": "exec_21f374b95971",
+        "workflow_name": "Demo 2 \u2014 Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+        "trigger_node": "Webhook: Paid Ads Event",
+        "nodes_executed": [
+          {
+            "node": "Webhook: Paid Ads Event",
+            "type": "n8n-nodes-base.webhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 0.0,
+            "error": null
+          },
+          {
+            "node": "Verify HMAC & Normalize Ads Event",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 68.13,
+            "error": null
+          },
+          {
+            "node": "IF Valid Ads Event",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.97,
+            "error": null
+          },
+          {
+            "node": "Route Event Kind",
+            "type": "n8n-nodes-base.switch",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 65.38,
+            "error": null
+          },
+          {
+            "node": "Search Existing Ad Spend Snapshot",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 66.95,
+            "error": null
+          },
+          {
+            "node": "Build Ad Spend Upsert",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.04,
+            "error": null
+          },
+          {
+            "node": "IF Ad Spend Exists",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              0,
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 62.89,
+            "error": null
+          },
+          {
+            "node": "Create HubSpot Ad Spend",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 67.17,
+            "error": null
+          },
+          {
+            "node": "Ad Spend Synced",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 63.94,
+            "error": null
+          },
+          {
+            "node": "Fetch All Spend For Campaign",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.74,
+            "error": null
+          },
+          {
+            "node": "Fetch All Deals For Rollup",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 65.39,
+            "error": null
+          },
+          {
+            "node": "Compute Campaign CPL, CAC & ROAS",
+            "type": "n8n-nodes-base.code",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.78,
+            "error": null
+          },
+          {
+            "node": "Patch Ad Spend Rollup",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 1,
+            "duration_ms": 62.54,
+            "error": null
+          },
+          {
+            "node": "IF CPA Anomaly Detected",
+            "type": "n8n-nodes-base.if",
+            "input_count": 1,
+            "output_counts": [
+              1,
+              0
+            ],
+            "http_attempts": 0,
+            "duration_ms": 61.15,
+            "error": null
+          },
+          {
+            "node": "Send Slack CPA Anomaly Alert",
+            "type": "n8n-nodes-base.httpRequest",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 1,
+            "duration_ms": 63.55,
+            "error": null
+          },
+          {
+            "node": "Respond 200 Spend Synced",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "input_count": 1,
+            "output_counts": [
+              1
+            ],
+            "http_attempts": 0,
+            "duration_ms": 59.32,
+            "error": null
+          }
+        ],
+        "webhook_response": {
+          "status_code": 200,
+          "body": {
+            "status": "ad_spend_synced",
+            "spend_record_id": "1004",
+            "campaign_id": "camp_meta_broad_waste",
+            "platform": "meta_ads",
+            "spend_date": "2026-12-17",
+            "total_spend_usd": 1800,
+            "attributed_deals": 0,
+            "closed_won_deals": 0,
+            "attributed_revenue_usd": 0,
+            "cpl": null,
+            "cac": null,
+            "roas": 0,
+            "cpa_alert_threshold": 400,
+            "effective_cpa": 1800,
+            "cpa_anomaly": true
+          }
+        },
+        "errors": []
+      }
+    }
+  ],
+  "final_sandbox_state": {
+    "contacts": {
+      "1001": {
+        "id": "1001",
+        "properties": {
+          "email": "vp.growth@acmecorp.com",
+          "firstname": "Devon",
+          "lastname": "Brooks",
+          "company": "Acme Cloud Logistics",
+          "first_touch_channel": "google_ads",
+          "first_touch_campaign": "camp_google_q4",
+          "first_touch_ts": "2026-12-03T10:00:00.000Z",
+          "last_touch_channel": "linkedin_ads",
+          "last_touch_campaign": "camp_li_abm",
+          "last_touch_ts": "2026-12-17T18:00:00.000Z",
+          "touchpoint_count": "4",
+          "touchpoint_history_json": "[{\"channel\":\"google_ads\",\"campaign_id\":\"camp_google_q4\",\"utm_medium\":\"cpc\",\"utm_campaign\":\"camp_google_q4\",\"utm_content\":\"\",\"event_type\":\"lead_form\",\"ts\":\"2026-12-03T10:00:00.000Z\"},{\"channel\":\"meta_ads\",\"campaign_id\":\"camp_meta_retarget\",\"utm_medium\":\"cpc\",\"utm_campaign\":\"camp_meta_retarget\",\"utm_content\":\"\",\"event_type\":\"lead_form\",\"ts\":\"2026-12-10T10:00:00.000Z\"},{\"channel\":\"linkedin_ads\",\"campaign_id\":\"camp_li_abm\",\"utm_medium\":\"cpc\",\"utm_campaign\":\"camp_li_abm\",\"utm_content\":\"\",\"event_type\":\"demo_booked\",\"ts\":\"2026-12-17T10:00:00.000Z\"},{\"channel\":\"linkedin_ads\",\"campaign_id\":\"camp_li_abm\",\"utm_medium\":\"cpc\",\"utm_campaign\":\"camp_li_abm\",\"utm_content\":\"\",\"event_type\":\"deal_closed_won\",\"ts\":\"2026-12-17T18:00:00.000Z\"}]",
+          "linear_attribution_json": "{\"by_channel\":{\"google_ads\":0.25,\"meta_ads\":0.25,\"linkedin_ads\":0.5},\"by_campaign\":{\"camp_google_q4\":0.25,\"camp_meta_retarget\":0.25,\"camp_li_abm\":0.5}}",
+          "time_decay_attribution_json": "{\"half_life_days\":7,\"by_channel\":{\"google_ads\":0.0898,\"meta_ads\":0.1796,\"linkedin_ads\":0.7306},\"by_campaign\":{\"camp_google_q4\":0.0898,\"camp_meta_retarget\":0.1796,\"camp_li_abm\":0.7306}}",
+          "fbclid": "fb.1.1733824800.xyz",
+          "li_fat_id": "li_445566",
+          "gclid": "Cj0KCQiA_demo_gclid"
+        },
+        "createdAt": "2026-12-26T19:08:56.619828Z",
+        "updatedAt": "2026-12-26T19:08:59.505304Z"
+      }
+    },
+    "deals": {
+      "1002": {
+        "id": "1002",
+        "properties": {
+          "dealname": "vp.growth@acmecorp.com \u2014 Paid Acquisition Deal",
+          "pipeline": "default",
+          "dealstage": "closedwon",
+          "amount": "24000",
+          "primary_contact_email": "vp.growth@acmecorp.com",
+          "first_touch_channel": "google_ads",
+          "first_touch_campaign": "camp_google_q4",
+          "last_touch_channel": "linkedin_ads",
+          "last_touch_campaign": "camp_li_abm",
+          "touchpoint_count": "4",
+          "attribution_weights_json": "{\"half_life_days\":7,\"by_channel\":{\"google_ads\":0.0898,\"meta_ads\":0.1796,\"linkedin_ads\":0.7306},\"by_campaign\":{\"camp_google_q4\":0.0898,\"camp_meta_retarget\":0.1796,\"camp_li_abm\":0.7306}}",
+          "linear_weights_json": "{\"by_channel\":{\"google_ads\":0.25,\"meta_ads\":0.25,\"linkedin_ads\":0.5},\"by_campaign\":{\"camp_google_q4\":0.25,\"camp_meta_retarget\":0.25,\"camp_li_abm\":0.5}}"
+        },
+        "createdAt": "2026-12-26T19:08:57.784926Z",
+        "updatedAt": "2026-12-26T19:08:59.876671Z"
+      }
+    },
+    "notes": {},
+    "ad_spend": {
+      "1003": {
+        "id": "1003",
+        "properties": {
+          "spend_key": "google_ads:camp_google_q4:2026-12-17",
+          "platform": "google_ads",
+          "campaign_id": "camp_google_q4",
+          "campaign_name": "Q4 High-Intent Search",
+          "spend_date": "2026-12-17",
+          "spend_usd": "500",
+          "clicks": "180",
+          "impressions": "9500",
+          "cpc": "2.78",
+          "campaign_total_spend_usd": "500",
+          "attributed_deals": "0.0898",
+          "closed_won_deals": "0.0898",
+          "attributed_revenue_usd": "2155.2",
+          "cpl": "5567.93",
+          "cac": "5567.93",
+          "roas": "4.3104",
+          "cpa_anomaly": "false"
+        },
+        "createdAt": "2026-12-26T19:09:00.494346Z",
+        "updatedAt": "2026-12-26T19:09:00.819096Z"
+      },
+      "1004": {
+        "id": "1004",
+        "properties": {
+          "spend_key": "meta_ads:camp_meta_broad_waste:2026-12-17",
+          "platform": "meta_ads",
+          "campaign_id": "camp_meta_broad_waste",
+          "campaign_name": "Broad Awareness Test",
+          "spend_date": "2026-12-17",
+          "spend_usd": "1800",
+          "clicks": "310",
+          "impressions": "42000",
+          "cpc": "5.81",
+          "campaign_total_spend_usd": "1800",
+          "attributed_deals": "0",
+          "closed_won_deals": "0",
+          "attributed_revenue_usd": "0",
+          "cpl": "",
+          "cac": "",
+          "roas": "0",
+          "cpa_anomaly": "true"
+        },
+        "createdAt": "2026-12-26T19:09:01.406411Z",
+        "updatedAt": "2026-12-26T19:09:01.722277Z"
+      }
+    },
+    "associations": [
+      {
+        "fromObjectTypeId": "0-3",
+        "fromObjectId": "1002",
+        "toObjectTypeId": "0-1",
+        "toObjectId": "1001",
+        "labels": [
+          "deal_to_contact"
+        ],
+        "createdAt": "2026-12-26T19:08:57.914444Z"
+      }
+    ],
+    "slack_messages": [
+      {
+        "id": "msg_1005",
+        "ts": "2026-12-26T19:09:01.847322Z",
+        "channel": "#growth-alerts",
+        "text": "CPA Anomaly Alert on camp_meta_broad_waste (meta_ads): effective CPA $1800 exceeds 2x target ($400)",
+        "blocks": [],
+        "metadata": {
+          "campaign_id": "camp_meta_broad_waste",
+          "effective_cpa": 1800,
+          "roas": 0
+        }
+      }
+    ],
+    "approvals": {},
+    "dlq_events": {},
+    "faults": [],
+    "request_count": 29
+  }
+}

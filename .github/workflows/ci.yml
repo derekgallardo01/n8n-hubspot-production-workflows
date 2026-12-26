@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Syntax check JavaScript harness
+        run: node --check sandbox/n8n_js_harness.cjs
+
+      - name: Byte-compile Python modules
+        run: python -m py_compile sandbox/server.py sandbox/workflow_runner.py sandbox/run_demo.py tests/test_workflows_e2e.py
+
+      - name: Run E2E workflow test suite
+        run: python -m pytest -v tests/test_workflows_e2e.py
+
+      - name: Run sandbox demo walkthrough
+        run: python -m sandbox.run_demo

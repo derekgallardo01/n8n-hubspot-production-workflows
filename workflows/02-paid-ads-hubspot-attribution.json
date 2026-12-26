@@ -1,0 +1,950 @@
+{
+  "name": "Demo 2 — Paid Ads Spend & Conversion Webhook -> HubSpot Multi-Touch Attribution",
+  "nodes": [
+    {
+      "id": "d2-01-webhook",
+      "name": "Webhook: Paid Ads Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "d2-paid-ads-event-webhook",
+      "position": [160, 320],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ads-event",
+        "responseMode": "responseNode",
+        "options": { "rawBody": true }
+      }
+    },
+    {
+      "id": "d2-02-validate",
+      "name": "Verify HMAC & Normalize Ads Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 320],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst firstItem = $input.first() || { json: {} };\nconst input = firstItem.json || {};\nconst headers = input.headers || {};\n\n// Extract exact raw request body bytes (n8n Webhook rawBody:true stores UTF-8 payload in $binary.data)\nlet rawBody = '';\nif (firstItem.binary && firstItem.binary.data) {\n  if (this && this.helpers && typeof this.helpers.getBinaryDataBuffer === 'function') {\n    const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n    rawBody = buf.toString('utf8');\n  } else if (typeof firstItem.binary.data.data === 'string') {\n    rawBody = Buffer.from(firstItem.binary.data.data, 'base64').toString('utf8');\n  }\n} else if (typeof input.rawBody === 'string') {\n  rawBody = input.rawBody;\n} else {\n  rawBody = JSON.stringify(input.body || {});\n}\n\nconst secret = $env.WEBHOOK_HMAC_SECRET || 'sandbox-hmac-secret';\nconst sigHeader = String(headers['x-webhook-signature'] || '');\nconst expectedHeader = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\n\nlet hmacValid = false;\ntry {\n  const a = Buffer.from(sigHeader, 'utf8');\n  const b = Buffer.from(expectedHeader, 'utf8');\n  hmacValid = a.length === b.length && crypto.timingSafeEqual(a, b);\n} catch (_) {\n  hmacValid = false;\n}\n\nif (!hmacValid) {\n  return [{ json: { is_valid: false, http_status: 401, validation_error: 'Invalid X-Webhook-Signature', original_payload: {} } }];\n}\n\nlet body = input.body;\nif (!body || typeof body !== 'object' || Object.keys(body).length === 0) {\n  if (rawBody && rawBody.trim().length > 0) {\n    try {\n      body = JSON.parse(rawBody);\n    } catch (_) {\n      return [{\n        json: {\n          is_valid: false,\n          http_status: 400,\n          validation_error: 'Malformed JSON webhook body',\n          correlation_id: `ads_${crypto.randomBytes(6).toString('hex')}`,\n          original_payload: { raw: rawBody.slice(0, 500) },\n        }\n      }];\n    }\n  } else {\n    body = {};\n  }\n}\n\nif (!body || typeof body !== 'object' || Array.isArray(body)) {\n  return [{\n    json: {\n      is_valid: false,\n      http_status: 400,\n      validation_error: 'Webhook body must be a JSON object',\n      correlation_id: `ads_${crypto.randomBytes(6).toString('hex')}`,\n      original_payload: {},\n    }\n  }];\n}\n\nconst eventKind = String(body.event_kind || '').trim().toLowerCase();\n\nfunction normalizeChannel(raw, bodyObj) {\n  const s = String(raw || '').trim().toLowerCase();\n  if (s.includes('google') || bodyObj.gclid) return 'google_ads';\n  if (s.includes('meta') || s.includes('facebook') || s.includes('instagram') || bodyObj.fbclid) return 'meta_ads';\n  if (s.includes('linkedin') || bodyObj.li_fat_id) return 'linkedin_ads';\n  if (s.includes('bing') || s.includes('microsoft') || bodyObj.msclkid) return 'microsoft_ads';\n  return s || 'direct';\n}\n\nif (eventKind === 'ad_spend_daily') {\n  const platform = normalizeChannel(body.platform || body.channel, body);\n  const campaign_id = String(body.campaign_id || '').trim();\n  const spend_date = String(body.spend_date || '').trim();\n  const hasMicros = body.cost_micros !== undefined && body.cost_micros !== null && String(body.cost_micros).trim() !== '';\n  const hasSpendUsd = body.spend_usd !== undefined && body.spend_usd !== null && String(body.spend_usd).trim() !== '';\n  const spend_usd = hasMicros\n    ? Number(body.cost_micros) / 1000000\n    : (hasSpendUsd ? Number(body.spend_usd) : NaN);\n  const clicks = Number(body.clicks || 0);\n  const impressions = Number(body.impressions || 0);\n  const target_cpa_usd = Number(body.target_cpa_usd || $env.TARGET_CPA_USD || 250);\n\n  if (!campaign_id || !/^\\d{4}-\\d{2}-\\d{2}$/.test(spend_date) || !Number.isFinite(spend_usd) || spend_usd < 0 || !Number.isFinite(clicks) || clicks < 0 || !Number.isFinite(impressions) || impressions < 0) {\n    return [{\n      json: {\n        is_valid: false,\n        http_status: 400,\n        validation_error: 'Invalid ad_spend_daily payload (requires campaign_id, YYYY-MM-DD spend_date, non-negative numeric spend_usd/cost_micros, clicks, impressions)',\n        correlation_id: body.correlation_id || `ads_${crypto.randomBytes(6).toString('hex')}`,\n        original_payload: body,\n      }\n    }];\n  }\n\n  const spend_key = `${platform}:${campaign_id}:${spend_date}`;\n  return [{\n    json: {\n      is_valid: true,\n      http_status: 200,\n      event_kind: 'ad_spend_daily',\n      platform,\n      campaign_id,\n      campaign_name: String(body.campaign_name || campaign_id),\n      spend_date,\n      spend_key,\n      spend_usd: Math.round(spend_usd * 100) / 100,\n      clicks: Math.floor(clicks),\n      impressions: Math.floor(impressions),\n      target_cpa_usd: Number.isFinite(target_cpa_usd) && target_cpa_usd > 0 ? target_cpa_usd : 250,\n      correlation_id: body.correlation_id || `spend_${crypto.createHash('sha256').update(spend_key).digest('hex').slice(0, 12)}`,\n      original_payload: body,\n    }\n  }];\n}\n\nif (eventKind === 'conversion_event') {\n  const email = String(body.email || '').trim().toLowerCase();\n  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {\n    return [{\n      json: {\n        is_valid: false,\n        http_status: 400,\n        validation_error: `Invalid email in conversion_event: '${body.email || ''}'`,\n        correlation_id: body.correlation_id || `conv_${crypto.randomBytes(6).toString('hex')}`,\n        original_payload: body,\n      }\n    }];\n  }\n  const tsDate = new Date(body.event_timestamp || Date.now());\n  if (Number.isNaN(tsDate.getTime())) {\n    return [{\n      json: {\n        is_valid: false,\n        http_status: 400,\n        validation_error: 'Invalid event_timestamp',\n        correlation_id: body.correlation_id || `conv_${crypto.randomBytes(6).toString('hex')}`,\n        original_payload: body,\n      }\n    }];\n  }\n  const deal_value = body.deal_value !== undefined && body.deal_value !== null && String(body.deal_value).trim() !== ''\n    ? Number(body.deal_value)\n    : 0;\n  if (!Number.isFinite(deal_value) || deal_value < 0) {\n    return [{\n      json: {\n        is_valid: false,\n        http_status: 400,\n        validation_error: 'deal_value must be a non-negative number',\n        correlation_id: body.correlation_id || `conv_${crypto.randomBytes(6).toString('hex')}`,\n        original_payload: body,\n      }\n    }];\n  }\n\n  const channel = normalizeChannel(body.utm_source || body.channel, body);\n  const campaign_id = String(body.campaign_id || body.utm_campaign || 'unattributed').trim();\n  const event_type = String(body.event_type || 'lead_form').trim().toLowerCase();\n  return [{\n    json: {\n      is_valid: true,\n      http_status: 200,\n      event_kind: 'conversion_event',\n      email,\n      first_name: String(body.first_name || '').trim(),\n      last_name: String(body.last_name || '').trim(),\n      company: String(body.company || '').trim(),\n      channel,\n      campaign_id,\n      utm_medium: String(body.utm_medium || 'cpc').trim(),\n      utm_campaign: String(body.utm_campaign || campaign_id).trim(),\n      utm_content: String(body.utm_content || '').trim(),\n      gclid: String(body.gclid || '').trim(),\n      fbclid: String(body.fbclid || '').trim(),\n      li_fat_id: String(body.li_fat_id || '').trim(),\n      event_type,\n      event_timestamp: tsDate.toISOString(),\n      deal_value,\n      deal_name: String(body.deal_name || '').trim(),\n      correlation_id: body.correlation_id || `conv_${crypto.createHash('sha256').update(email + '|' + tsDate.toISOString()).digest('hex').slice(0, 12)}`,\n      original_payload: body,\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    is_valid: false,\n    http_status: 400,\n    validation_error: `Unsupported event_kind '${body.event_kind || ''}' (expected 'ad_spend_daily' or 'conversion_event')`,\n    correlation_id: body.correlation_id || `ads_${crypto.randomBytes(6).toString('hex')}`,\n    original_payload: body,\n  }\n}];"
+      }
+    },
+    {
+      "id": "d2-03-if-valid",
+      "name": "IF Valid Ads Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [640, 320],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-valid",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-04-if-401",
+      "name": "IF Unauthorized (401)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [880, 680],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-401",
+              "leftValue": "={{ $json.http_status }}",
+              "rightValue": 401,
+              "operator": { "type": "number", "operation": "equals" }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-05-resp-401",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1140, 620],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'unauthorized', error: $json.validation_error } }}",
+        "options": { "responseCode": 401 }
+      }
+    },
+    {
+      "id": "d2-06-dlq-invalid",
+      "name": "DLQ: Capture Invalid Ads Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 760],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { workflow_name: '02-paid-ads-hubspot-attribution', failed_node: 'Verify HMAC & Normalize Ads Event', correlation_id: $json.correlation_id, idempotency_key: '', http_status: 400, error_message: $json.validation_error, original_payload: $json.original_payload, max_attempts: 1 } }}"
+      }
+    },
+    {
+      "id": "d2-07-resp-400",
+      "name": "Respond 400 Invalid Ads Event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1400, 760],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'invalid_payload', dlq_event_id: $json.id, error: $('Verify HMAC & Normalize Ads Event').first().json.validation_error } }}",
+        "options": { "responseCode": 400 }
+      }
+    },
+    {
+      "id": "d2-08-switch",
+      "name": "Route Event Kind",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [880, 260],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "ad_spend_daily",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-d2-spend",
+                    "leftValue": "={{ $json.event_kind }}",
+                    "rightValue": "ad_spend_daily",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "conversion_event",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-d2-conv",
+                    "leftValue": "={{ $json.event_kind }}",
+                    "rightValue": "conversion_event",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "none" }
+      }
+    },
+    {
+      "id": "d2-09-spend-search",
+      "name": "Search Existing Ad Spend Snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/p_ad_spend/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'spend_key', operator: 'EQ', value: $json.spend_key }] }], properties: ['spend_key', 'platform', 'campaign_id', 'spend_date', 'spend_usd'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d2-10-build-spend",
+      "name": "Build Ad Spend Upsert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 80],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ev = $('Verify HMAC & Normalize Ads Event').first().json;\nconst search = $input.first().json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\nreturn [{\n  json: {\n    ...ev,\n    spend_exists: Boolean(existing),\n    existing_spend_id: existing ? existing.id : null,\n    spend_body: {\n      properties: {\n        spend_key: ev.spend_key,\n        platform: ev.platform,\n        campaign_id: ev.campaign_id,\n        campaign_name: ev.campaign_name,\n        spend_date: ev.spend_date,\n        spend_usd: String(ev.spend_usd),\n        clicks: String(ev.clicks),\n        impressions: String(ev.impressions),\n        cpc: ev.clicks > 0 ? String(Math.round((ev.spend_usd / ev.clicks) * 100) / 100) : '',\n      }\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "d2-11a-if-spend-exists",
+      "name": "IF Ad Spend Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1600, 80],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-spend-exists",
+              "leftValue": "={{ $json.spend_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-11b-spend-patch",
+      "name": "Update HubSpot Ad Spend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1840, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/p_ad_spend/' + $json.existing_spend_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.spend_body }}"
+      }
+    },
+    {
+      "id": "d2-11c-spend-post",
+      "name": "Create HubSpot Ad Spend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1840, 160],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/p_ad_spend' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.spend_body }}"
+      }
+    },
+    {
+      "id": "d2-11d-spend-synced",
+      "name": "Ad Spend Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 80],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "d2-12-campaign-spend-all",
+      "name": "Fetch All Spend For Campaign",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2320, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/p_ad_spend/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'campaign_id', operator: 'EQ', value: $('Verify HMAC & Normalize Ads Event').first().json.campaign_id }] }], properties: ['spend_key', 'platform', 'campaign_id', 'spend_date', 'spend_usd', 'clicks', 'impressions'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d2-13-campaign-deals",
+      "name": "Fetch All Deals For Rollup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2560, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'attribution_weights_json', operator: 'HAS_PROPERTY' }] }, { filters: [{ propertyName: 'last_touch_campaign', operator: 'HAS_PROPERTY' }] }], properties: ['dealname', 'dealstage', 'amount', 'attribution_weights_json', 'first_touch_campaign', 'last_touch_campaign'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d2-14-compute-roas",
+      "name": "Compute Campaign CPL, CAC & ROAS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2800, 80],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ev = $('Verify HMAC & Normalize Ads Event').first().json;\nconst upserted = $('Ad Spend Synced').first().json;\nconst spendRows = ($('Fetch All Spend For Campaign').first().json || {}).results || [];\nconst dealRows = ($input.first().json || {}).results || [];\n\nconst total_spend_usd = Math.round(\n  spendRows.reduce((acc, r) => acc + Number((r.properties || {}).spend_usd || 0), 0) * 100\n) / 100;\n\nlet attributed_deals = 0;\nlet closed_won_deals = 0;\nlet attributed_revenue_usd = 0;\n\nfor (const d of dealRows) {\n  const p = d.properties || {};\n  let weight = 0;\n  if (p.attribution_weights_json) {\n    try {\n      const parsed = JSON.parse(p.attribution_weights_json);\n      if (parsed.by_campaign && parsed.by_campaign[ev.campaign_id] !== undefined) {\n        weight = Number(parsed.by_campaign[ev.campaign_id]) || 0;\n      }\n    } catch (_) {}\n  } else if (p.last_touch_campaign === ev.campaign_id || p.first_touch_campaign === ev.campaign_id) {\n    weight = 1;\n  }\n\n  if (weight > 0) {\n    attributed_deals += weight;\n    if (String(p.dealstage || '').toLowerCase() === 'closedwon') {\n      closed_won_deals += weight;\n      attributed_revenue_usd += (Number(p.amount || 0) * weight);\n    }\n  }\n}\n\nattributed_deals = Math.round(attributed_deals * 10000) / 10000;\nclosed_won_deals = Math.round(closed_won_deals * 10000) / 10000;\nattributed_revenue_usd = Math.round(attributed_revenue_usd * 100) / 100;\n\nconst cpl = attributed_deals > 0 ? Math.round((total_spend_usd / attributed_deals) * 100) / 100 : null;\nconst cac = closed_won_deals > 0 ? Math.round((total_spend_usd / closed_won_deals) * 100) / 100 : null;\nconst roas = total_spend_usd > 0 ? Math.round((attributed_revenue_usd / total_spend_usd) * 10000) / 10000 : null;\n\nconst cpa_alert_threshold = ev.target_cpa_usd * 2;\nconst effective_cpa = cac !== null ? cac : (cpl !== null ? cpl : (total_spend_usd > cpa_alert_threshold ? total_spend_usd : null));\nconst cpa_anomaly = effective_cpa !== null && effective_cpa > cpa_alert_threshold;\n\nreturn [{\n  json: {\n    spend_record_id: upserted.id,\n    campaign_id: ev.campaign_id,\n    platform: ev.platform,\n    spend_date: ev.spend_date,\n    total_spend_usd,\n    attributed_deals,\n    closed_won_deals,\n    attributed_revenue_usd,\n    cpl,\n    cac,\n    roas,\n    cpa_alert_threshold,\n    effective_cpa,\n    cpa_anomaly,\n  }\n}];"
+      }
+    },
+    {
+      "id": "d2-15-patch-rollup",
+      "name": "Patch Ad Spend Rollup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3040, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/p_ad_spend/' + $json.spend_record_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { properties: { campaign_total_spend_usd: String($json.total_spend_usd), attributed_deals: String($json.attributed_deals), closed_won_deals: String($json.closed_won_deals), attributed_revenue_usd: String($json.attributed_revenue_usd), cpl: $json.cpl === null ? '' : String($json.cpl), cac: $json.cac === null ? '' : String($json.cac), roas: $json.roas === null ? '' : String($json.roas), cpa_anomaly: String($json.cpa_anomaly) } } }}"
+      }
+    },
+    {
+      "id": "d2-16-if-anomaly",
+      "name": "IF CPA Anomaly Detected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3280, 80],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-anomaly",
+              "leftValue": "={{ $('Compute Campaign CPL, CAC & ROAS').first().json.cpa_anomaly }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-17-slack-anomaly",
+      "name": "Send Slack CPA Anomaly Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3520, 20],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: '#growth-alerts', text: `CPA Anomaly Alert on ${$('Compute Campaign CPL, CAC & ROAS').first().json.campaign_id} (${$('Compute Campaign CPL, CAC & ROAS').first().json.platform}): effective CPA $${$('Compute Campaign CPL, CAC & ROAS').first().json.effective_cpa} exceeds 2x target ($${$('Compute Campaign CPL, CAC & ROAS').first().json.cpa_alert_threshold})`, metadata: { campaign_id: $('Compute Campaign CPL, CAC & ROAS').first().json.campaign_id, effective_cpa: $('Compute Campaign CPL, CAC & ROAS').first().json.effective_cpa, roas: $('Compute Campaign CPL, CAC & ROAS').first().json.roas } } }}"
+      }
+    },
+    {
+      "id": "d2-18-resp-spend",
+      "name": "Respond 200 Spend Synced",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3780, 80],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'ad_spend_synced', ...$('Compute Campaign CPL, CAC & ROAS').first().json } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "d2-19-contact-search",
+      "name": "HubSpot Contact Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 380],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: $json.email }] }], properties: ['email', 'firstname', 'lastname', 'company', 'touchpoint_history_json', 'first_touch_channel', 'first_touch_campaign', 'first_touch_ts', 'gclid', 'fbclid', 'li_fat_id'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d2-20-attribution-math",
+      "name": "Compute Multi-Touch Attribution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 380],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ev = $('Verify HMAC & Normalize Ads Event').first().json;\nconst search = $input.first().json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\nconst existingProps = existing ? (existing.properties || {}) : {};\n\nlet history = [];\nif (existingProps.touchpoint_history_json) {\n  try {\n    const parsed = JSON.parse(existingProps.touchpoint_history_json);\n    if (Array.isArray(parsed)) history = parsed;\n  } catch (_) {\n    history = [];\n  }\n}\n\nconst newTouch = {\n  channel: ev.channel,\n  campaign_id: ev.campaign_id,\n  utm_medium: ev.utm_medium,\n  utm_campaign: ev.utm_campaign,\n  utm_content: ev.utm_content,\n  event_type: ev.event_type,\n  ts: ev.event_timestamp,\n};\n\n// Deduplicate exact touchpoint replays\nconst touchKey = (t) => `${t.channel}|${t.campaign_id}|${t.event_type}|${t.ts}`;\nconst existingKeys = new Set(history.map(touchKey));\nif (!existingKeys.has(touchKey(newTouch))) {\n  history.push(newTouch);\n}\n\n// Sort chronologically so out-of-order delayed webhooks preserve true first-touch & last-touch\nhistory.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());\n\nconst firstTouch = history[0];\nconst lastTouch = history[history.length - 1];\nconst n = history.length;\n\nfunction normalizeWeights(rawMap) {\n  const keys = Object.keys(rawMap);\n  const total = keys.reduce((acc, k) => acc + rawMap[k], 0);\n  if (total <= 0) return {};\n  const rounded = {};\n  let sum = 0;\n  let maxKey = keys[0];\n  for (const k of keys) {\n    const w = Math.round((rawMap[k] / total) * 10000) / 10000;\n    rounded[k] = w;\n    sum += w;\n    if (rawMap[k] > rawMap[maxKey]) maxKey = k;\n  }\n  const diff = Math.round((1 - sum) * 10000) / 10000;\n  if (diff !== 0 && maxKey !== undefined) {\n    rounded[maxKey] = Math.round((rounded[maxKey] + diff) * 10000) / 10000;\n  }\n  return rounded;\n}\n\n// Linear model\nconst linChannelRaw = {};\nconst linCampaignRaw = {};\nfor (const t of history) {\n  linChannelRaw[t.channel] = (linChannelRaw[t.channel] || 0) + 1;\n  linCampaignRaw[t.campaign_id] = (linCampaignRaw[t.campaign_id] || 0) + 1;\n}\nconst linear = {\n  by_channel: normalizeWeights(linChannelRaw),\n  by_campaign: normalizeWeights(linCampaignRaw),\n};\n\n// Time-decay model (7-day half-life anchored to lastTouch.ts)\nconst HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;\nconst lastMs = new Date(lastTouch.ts).getTime();\nconst tdChannelRaw = {};\nconst tdCampaignRaw = {};\nfor (const t of history) {\n  const ageMs = Math.max(0, lastMs - new Date(t.ts).getTime());\n  const w = Math.pow(2, -(ageMs / HALF_LIFE_MS));\n  tdChannelRaw[t.channel] = (tdChannelRaw[t.channel] || 0) + w;\n  tdCampaignRaw[t.campaign_id] = (tdCampaignRaw[t.campaign_id] || 0) + w;\n}\nconst time_decay = {\n  half_life_days: 7,\n  by_channel: normalizeWeights(tdChannelRaw),\n  by_campaign: normalizeWeights(tdCampaignRaw),\n};\n\nconst contactProps = {\n  email: ev.email,\n  ...(ev.first_name ? { firstname: ev.first_name } : {}),\n  ...(ev.last_name ? { lastname: ev.last_name } : {}),\n  ...(ev.company ? { company: ev.company } : {}),\n  first_touch_channel: firstTouch.channel,\n  first_touch_campaign: firstTouch.campaign_id,\n  first_touch_ts: firstTouch.ts,\n  last_touch_channel: lastTouch.channel,\n  last_touch_campaign: lastTouch.campaign_id,\n  last_touch_ts: lastTouch.ts,\n  touchpoint_count: String(n),\n  touchpoint_history_json: JSON.stringify(history),\n  linear_attribution_json: JSON.stringify(linear),\n  time_decay_attribution_json: JSON.stringify(time_decay),\n  ...(ev.gclid ? { gclid: ev.gclid } : {}),\n  ...(ev.fbclid ? { fbclid: ev.fbclid } : {}),\n  ...(ev.li_fat_id ? { li_fat_id: ev.li_fat_id } : {}),\n};\n\nreturn [{\n  json: {\n    ...ev,\n    contact_exists: Boolean(existing),\n    existing_contact_id: existing ? existing.id : null,\n    contact_body: { properties: contactProps },\n    first_touch: firstTouch,\n    last_touch: lastTouch,\n    touchpoint_count: n,\n    linear,\n    time_decay,\n  }\n}];"
+      }
+    },
+    {
+      "id": "d2-21a-if-contact-exists",
+      "name": "IF Contact Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1600, 380],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-contact-exists",
+              "leftValue": "={{ $json.contact_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-21b-contact-patch",
+      "name": "Update HubSpot Contact Attribution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1840, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts/' + $json.existing_contact_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.contact_body }}"
+      }
+    },
+    {
+      "id": "d2-21c-contact-post",
+      "name": "Create HubSpot Contact Attribution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1840, 460],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.contact_body }}"
+      }
+    },
+    {
+      "id": "d2-21d-contact-synced",
+      "name": "Contact Attribution Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 380],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "d2-22-deal-search",
+      "name": "Search Contact Deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2320, 380],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'primary_contact_email', operator: 'EQ', value: $('Compute Multi-Touch Attribution').first().json.email }] }], properties: ['dealname', 'dealstage', 'amount', 'primary_contact_email', 'attribution_weights_json'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d2-23-build-deal",
+      "name": "Prepare Deal Attribution Sync",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2560, 380],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const attr = $('Compute Multi-Touch Attribution').first().json;\nconst contact = $('Contact Attribution Synced').first().json;\nconst search = $input.first().json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\n\nconst should_sync_deal = Boolean(existing) || attr.deal_value > 0 || attr.event_type === 'deal_closed_won' || attr.event_type === 'demo_booked';\nif (!should_sync_deal) {\n  return [{ json: { should_sync_deal: false, contact_id: contact.id } }];\n}\n\nconst stage = attr.event_type === 'deal_closed_won'\n  ? 'closedwon'\n  : (existing && existing.properties.dealstage ? existing.properties.dealstage : 'qualifiedtobuy');\nconst amount = attr.deal_value > 0\n  ? String(attr.deal_value)\n  : (existing && existing.properties.amount ? String(existing.properties.amount) : '0');\n\nreturn [{\n  json: {\n    should_sync_deal: true,\n    contact_id: contact.id,\n    deal_exists: Boolean(existing),\n    existing_deal_id: existing ? existing.id : null,\n    deal_body: {\n      properties: {\n        dealname: attr.deal_name || (existing && existing.properties.dealname) || `${attr.company || attr.email} — Paid Acquisition Deal`,\n        pipeline: 'default',\n        dealstage: stage,\n        amount,\n        primary_contact_email: attr.email,\n        first_touch_channel: attr.first_touch.channel,\n        first_touch_campaign: attr.first_touch.campaign_id,\n        last_touch_channel: attr.last_touch.channel,\n        last_touch_campaign: attr.last_touch.campaign_id,\n        touchpoint_count: String(attr.touchpoint_count),\n        attribution_weights_json: JSON.stringify(attr.time_decay),\n        linear_weights_json: JSON.stringify(attr.linear),\n      }\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "d2-24-if-deal",
+      "name": "IF Should Sync Deal",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2800, 380],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-should-deal",
+              "leftValue": "={{ $json.should_sync_deal }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-25a-if-deal-exists",
+      "name": "IF Deal Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3040, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d2-deal-exists",
+              "leftValue": "={{ $json.deal_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2-25b-deal-patch",
+      "name": "Update HubSpot Deal Attribution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3280, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/' + $json.existing_deal_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.deal_body }}"
+      }
+    },
+    {
+      "id": "d2-25c-deal-post",
+      "name": "Create HubSpot Deal Attribution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3280, 380],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.deal_body }}"
+      }
+    },
+    {
+      "id": "d2-25d-deal-synced",
+      "name": "Deal Attribution Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3520, 300],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "d2-26-associate",
+      "name": "Associate Attributed Deal & Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3760, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v4/objects/deals/' + $json.id + '/associations/default/contacts/' + $('Contact Attribution Synced').first().json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2-27-resp-conv-deal",
+      "name": "Respond 200 Attribution + Deal Synced",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4000, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'attribution_synced_with_deal', contact_id: $('Contact Attribution Synced').first().json.id, deal_id: $('Deal Attribution Synced').first().json.id, first_touch: $('Compute Multi-Touch Attribution').first().json.first_touch, last_touch: $('Compute Multi-Touch Attribution').first().json.last_touch, touchpoint_count: $('Compute Multi-Touch Attribution').first().json.touchpoint_count, linear: $('Compute Multi-Touch Attribution').first().json.linear, time_decay: $('Compute Multi-Touch Attribution').first().json.time_decay } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "d2-28-resp-conv-contact",
+      "name": "Respond 200 Contact Attribution Synced",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3040, 480],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'attribution_synced_contact_only', contact_id: $('Contact Attribution Synced').first().json.id, first_touch: $('Compute Multi-Touch Attribution').first().json.first_touch, last_touch: $('Compute Multi-Touch Attribution').first().json.last_touch, touchpoint_count: $('Compute Multi-Touch Attribution').first().json.touchpoint_count, linear: $('Compute Multi-Touch Attribution').first().json.linear, time_decay: $('Compute Multi-Touch Attribution').first().json.time_decay } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "d2-29-dlq-runtime",
+      "name": "Write Runtime Failure to DLQ",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2560, 720],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { workflow_name: '02-paid-ads-hubspot-attribution', failed_node: ($json.error && $json.error.node) || 'downstream_http_node', correlation_id: $('Verify HMAC & Normalize Ads Event').first().json.correlation_id || 'unknown', idempotency_key: $('Verify HMAC & Normalize Ads Event').first().json.spend_key || $('Verify HMAC & Normalize Ads Event').first().json.email || '', http_status: Number(($json.error && $json.error.httpCode) || 500) || 500, error_message: ($json.error && $json.error.message) || 'HubSpot attribution failure', original_payload: $('Verify HMAC & Normalize Ads Event').first().json.original_payload || {}, max_attempts: 5 } }}"
+      }
+    },
+    {
+      "id": "d2-30-resp-dlq",
+      "name": "Respond 502 Queued to DLQ",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2820, 720],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'queued_to_dlq', dlq_event_id: $json.id, failed_node: $json.failed_node } }}",
+        "options": { "responseCode": 502 }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Paid Ads Event": {
+      "main": [[{ "node": "Verify HMAC & Normalize Ads Event", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC & Normalize Ads Event": {
+      "main": [[{ "node": "IF Valid Ads Event", "type": "main", "index": 0 }]]
+    },
+    "IF Valid Ads Event": {
+      "main": [
+        [{ "node": "Route Event Kind", "type": "main", "index": 0 }],
+        [{ "node": "IF Unauthorized (401)", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Unauthorized (401)": {
+      "main": [
+        [{ "node": "Respond 401 Unauthorized", "type": "main", "index": 0 }],
+        [{ "node": "DLQ: Capture Invalid Ads Event", "type": "main", "index": 0 }]
+      ]
+    },
+    "DLQ: Capture Invalid Ads Event": {
+      "main": [[{ "node": "Respond 400 Invalid Ads Event", "type": "main", "index": 0 }]]
+    },
+    "Route Event Kind": {
+      "main": [
+        [{ "node": "Search Existing Ad Spend Snapshot", "type": "main", "index": 0 }],
+        [{ "node": "HubSpot Contact Search", "type": "main", "index": 0 }]
+      ]
+    },
+    "Search Existing Ad Spend Snapshot": {
+      "main": [
+        [{ "node": "Build Ad Spend Upsert", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Ad Spend Upsert": {
+      "main": [[{ "node": "IF Ad Spend Exists", "type": "main", "index": 0 }]]
+    },
+    "IF Ad Spend Exists": {
+      "main": [
+        [{ "node": "Update HubSpot Ad Spend", "type": "main", "index": 0 }],
+        [{ "node": "Create HubSpot Ad Spend", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update HubSpot Ad Spend": {
+      "main": [
+        [{ "node": "Ad Spend Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create HubSpot Ad Spend": {
+      "main": [
+        [{ "node": "Ad Spend Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Ad Spend Synced": {
+      "main": [[{ "node": "Fetch All Spend For Campaign", "type": "main", "index": 0 }]]
+    },
+    "Fetch All Spend For Campaign": {
+      "main": [
+        [{ "node": "Fetch All Deals For Rollup", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch All Deals For Rollup": {
+      "main": [
+        [{ "node": "Compute Campaign CPL, CAC & ROAS", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compute Campaign CPL, CAC & ROAS": {
+      "main": [[{ "node": "Patch Ad Spend Rollup", "type": "main", "index": 0 }]]
+    },
+    "Patch Ad Spend Rollup": {
+      "main": [
+        [{ "node": "IF CPA Anomaly Detected", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF CPA Anomaly Detected": {
+      "main": [
+        [{ "node": "Send Slack CPA Anomaly Alert", "type": "main", "index": 0 }],
+        [{ "node": "Respond 200 Spend Synced", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Slack CPA Anomaly Alert": {
+      "main": [[{ "node": "Respond 200 Spend Synced", "type": "main", "index": 0 }]]
+    },
+    "HubSpot Contact Search": {
+      "main": [
+        [{ "node": "Compute Multi-Touch Attribution", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compute Multi-Touch Attribution": {
+      "main": [[{ "node": "IF Contact Exists", "type": "main", "index": 0 }]]
+    },
+    "IF Contact Exists": {
+      "main": [
+        [{ "node": "Update HubSpot Contact Attribution", "type": "main", "index": 0 }],
+        [{ "node": "Create HubSpot Contact Attribution", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update HubSpot Contact Attribution": {
+      "main": [
+        [{ "node": "Contact Attribution Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create HubSpot Contact Attribution": {
+      "main": [
+        [{ "node": "Contact Attribution Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Contact Attribution Synced": {
+      "main": [[{ "node": "Search Contact Deals", "type": "main", "index": 0 }]]
+    },
+    "Search Contact Deals": {
+      "main": [
+        [{ "node": "Prepare Deal Attribution Sync", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Deal Attribution Sync": {
+      "main": [[{ "node": "IF Should Sync Deal", "type": "main", "index": 0 }]]
+    },
+    "IF Should Sync Deal": {
+      "main": [
+        [{ "node": "IF Deal Exists", "type": "main", "index": 0 }],
+        [{ "node": "Respond 200 Contact Attribution Synced", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Deal Exists": {
+      "main": [
+        [{ "node": "Update HubSpot Deal Attribution", "type": "main", "index": 0 }],
+        [{ "node": "Create HubSpot Deal Attribution", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update HubSpot Deal Attribution": {
+      "main": [
+        [{ "node": "Deal Attribution Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create HubSpot Deal Attribution": {
+      "main": [
+        [{ "node": "Deal Attribution Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Deal Attribution Synced": {
+      "main": [[{ "node": "Associate Attributed Deal & Contact", "type": "main", "index": 0 }]]
+    },
+    "Associate Attributed Deal & Contact": {
+      "main": [
+        [{ "node": "Respond 200 Attribution + Deal Synced", "type": "main", "index": 0 }],
+        [{ "node": "Write Runtime Failure to DLQ", "type": "main", "index": 0 }]
+      ]
+    },
+    "Write Runtime Failure to DLQ": {
+      "main": [[{ "node": "Respond 502 Queued to DLQ", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "versionId": "1.1.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [{ "name": "hubspot" }, { "name": "paid-ads" }, { "name": "attribution" }]
+}

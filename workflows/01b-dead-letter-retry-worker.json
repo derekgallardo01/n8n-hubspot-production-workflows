@@ -1,0 +1,652 @@
+{
+  "name": "Demo 1b — Dead-Letter Queue Retry & Poison-Pill Escalation Worker",
+  "nodes": [
+    {
+      "id": "d1b-01-schedule",
+      "name": "Schedule Trigger (Every 5 Min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 280],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      }
+    },
+    {
+      "id": "d1b-02-fetch-dlq",
+      "name": "Fetch Due DLQ Events",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [400, 280],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "status", "value": "pending" },
+            { "name": "due", "value": "true" },
+            { "name": "ignore_schedule", "value": "={{ $env.DLQ_IGNORE_SCHEDULE || 'false' }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1b-03-split",
+      "name": "Split DLQ Events",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [640, 280],
+      "parameters": {
+        "fieldToSplitOut": "events"
+      }
+    },
+    {
+      "id": "d1b-04-prepare",
+      "name": "Prepare Replay Item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 280],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ev = $json || {};\nconst payload = ev.original_payload || {};\nconst status = Number(ev.http_status !== undefined && ev.http_status !== null ? ev.http_status : 500);\n// Retry transient 5xx/429/network errors AND 409 concurrent-create conflicts; skip non-retryable 400 validation errors\nconst is_retryable = Boolean(payload.email) && (status === 409 || status >= 429 || status === 0);\n\nconst needs_enrichment = Boolean(payload.needs_enrichment) || !payload.tier;\nconst tier = payload.tier || (needs_enrichment ? 'UNSCORED' : 'NURTURE');\nconst approval_status = payload.approval_status || (tier === 'HIGH_VALUE' ? 'pending' : 'auto_approved');\nconst is_rejected = Boolean(payload.is_rejected) || (tier === 'HIGH_VALUE' && approval_status === 'rejected');\n// Fail-closed: only create/update deals for STANDARD or explicitly approved HIGH_VALUE leads\nconst deal_eligible = !needs_enrichment && !is_rejected && (\n  tier === 'STANDARD' || (tier === 'HIGH_VALUE' && approval_status === 'approved')\n);\n\nreturn {\n  json: {\n    is_retryable,\n    dlq_event_id: ev.id,\n    correlation_id: ev.correlation_id,\n    idempotency_key: ev.idempotency_key || payload.idempotency_key || '',\n    email: payload.email || '',\n    first_name: payload.first_name || 'Unknown',\n    last_name: payload.last_name || 'Lead',\n    job_title: payload.job_title || '',\n    company_name: payload.company_name || payload.company_input || 'Unknown Corp',\n    industry: payload.industry || 'Unknown',\n    employee_count: Number(payload.employee_count || 0),\n    icp_score: Number(payload.icp_score || 0),\n    tier,\n    approval_status,\n    approval_reviewer: payload.approval_reviewer || 'dlq-replay-worker',\n    approval_reason: payload.approval_reason || '',\n    source: payload.source || 'dlq_replay',\n    proposed_deal_value: Number(payload.proposed_deal_value || 0),\n    needs_enrichment,\n    is_rejected,\n    deal_eligible,\n  }\n};"
+      }
+    },
+    {
+      "id": "d1b-04b-if-retryable",
+      "name": "IF Retryable Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1100, 280],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1b-retryable",
+              "leftValue": "={{ $json.is_retryable }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1b-05-contact-search",
+      "name": "Replay: HubSpot Contact Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 260],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: $json.email }] }], properties: ['email', 'firstname', 'lastname', 'company', 'lead_tier', 'external_idempotency_key'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d1b-06-build-contact",
+      "name": "Replay: Build Contact Upsert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1580, 240],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ctx = $('Prepare Replay Item').item.json;\nconst search = $json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\nconst lifecyclestage = ctx.deal_eligible ? 'salesqualifiedlead' : (ctx.is_rejected ? 'other' : 'lead');\nreturn {\n  json: {\n    ...ctx,\n    contact_exists: Boolean(existing),\n    existing_contact_id: existing ? existing.id : null,\n    contact_body: {\n      properties: {\n        email: ctx.email,\n        firstname: ctx.first_name,\n        lastname: ctx.last_name,\n        jobtitle: ctx.job_title,\n        company: ctx.company_name,\n        industry: ctx.industry,\n        numberofemployees: String(ctx.employee_count),\n        icp_score: String(ctx.icp_score),\n        lead_tier: ctx.tier,\n        approval_status: ctx.approval_status,\n        lifecyclestage,\n        external_idempotency_key: ctx.idempotency_key,\n        replayed_from_dlq: 'true',\n      }\n    }\n  }\n};"
+      }
+    },
+    {
+      "id": "d1b-07a-if-contact-exists",
+      "name": "IF Replay Contact Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1800, 240],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1b-contact-exists",
+              "leftValue": "={{ $json.contact_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1b-07b-contact-patch",
+      "name": "Replay: Update Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2040, 160],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts/' + $json.existing_contact_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.contact_body }}"
+      }
+    },
+    {
+      "id": "d1b-07c-contact-post",
+      "name": "Replay: Create Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2040, 320],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/contacts' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.contact_body }}"
+      }
+    },
+    {
+      "id": "d1b-07d-contact-synced",
+      "name": "Replay: Contact Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2280, 240],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { ...$json } };"
+      }
+    },
+    {
+      "id": "d1b-07e-if-deal-eligible",
+      "name": "IF Replay Deal Eligible",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2500, 240],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1b-deal-elig",
+              "leftValue": "={{ $('Prepare Replay Item').item.json.deal_eligible }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1b-08-deal-search",
+      "name": "Replay: HubSpot Deal Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2740, 140],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filterGroups: [{ filters: [{ propertyName: 'external_idempotency_key', operator: 'EQ', value: $('Prepare Replay Item').item.json.idempotency_key }] }], properties: ['dealname', 'dealstage', 'amount', 'external_idempotency_key'], limit: 100 } }}"
+      }
+    },
+    {
+      "id": "d1b-09-build-deal",
+      "name": "Replay: Build Deal Upsert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2980, 140],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ctx = $('Prepare Replay Item').item.json;\nconst contact = $('Replay: Contact Synced').item.json;\nconst search = $json || {};\nconst existing = (search.results && search.results.length > 0) ? search.results[0] : null;\nreturn {\n  json: {\n    dlq_event_id: ctx.dlq_event_id,\n    contact_id: contact.id,\n    deal_exists: Boolean(existing),\n    existing_deal_id: existing ? existing.id : null,\n    deal_body: {\n      properties: {\n        dealname: `${ctx.company_name} — ${ctx.tier === 'HIGH_VALUE' ? 'Enterprise' : 'Growth'} Automation`,\n        pipeline: 'default',\n        dealstage: ctx.tier === 'HIGH_VALUE' ? 'qualifiedtobuy' : 'appointmentscheduled',\n        amount: String(ctx.proposed_deal_value),\n        icp_score: String(ctx.icp_score),\n        lead_tier: ctx.tier,\n        primary_contact_email: ctx.email,\n        external_idempotency_key: ctx.idempotency_key,\n        replayed_from_dlq: 'true',\n      }\n    }\n  }\n};"
+      }
+    },
+    {
+      "id": "d1b-10a-if-deal-exists",
+      "name": "IF Replay Deal Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3200, 140],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1b-deal-exists",
+              "leftValue": "={{ $json.deal_exists }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1b-10b-deal-patch",
+      "name": "Replay: Update Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3440, 60],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals/' + $json.existing_deal_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.deal_body }}"
+      }
+    },
+    {
+      "id": "d1b-10c-deal-post",
+      "name": "Replay: Create Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3440, 220],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/deals' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.deal_body }}"
+      }
+    },
+    {
+      "id": "d1b-10d-deal-synced",
+      "name": "Replay: Deal Synced",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3680, 140],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { ...$json } };"
+      }
+    },
+    {
+      "id": "d1b-11-associate",
+      "name": "Replay: Associate Deal & Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3920, 140],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v4/objects/deals/' + $json.id + '/associations/default/contacts/' + $('Replay: Contact Synced').item.json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d1b-12-resolve",
+      "name": "Mark DLQ Resolved (Deal)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4160, 140],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events/' + $('Prepare Replay Item').item.json.dlq_event_id + '/resolve' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { contact_id: $('Replay: Contact Synced').item.json.id, deal_id: $('Replay: Deal Synced').item.json.id, mode: 'contact_and_deal' } }}"
+      }
+    },
+    {
+      "id": "d1b-12b-if-rejected",
+      "name": "IF Replay Rejected Lead",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2740, 380],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1b-rejected",
+              "leftValue": "={{ $('Prepare Replay Item').item.json.is_rejected }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1b-12c-log-note",
+      "name": "Replay: Log Rejection Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2980, 340],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 500,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HUBSPOT_API_BASE + '/crm/v3/objects/notes' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.HUBSPOT_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { properties: { hs_timestamp: new Date().toISOString(), hs_note_body: `[DLQ Replay] Slack approval rejected by ${$('Prepare Replay Item').item.json.approval_reviewer || 'reviewer'}: ${$('Prepare Replay Item').item.json.approval_reason || 'No reason provided'}` }, associations: [{ to: { id: $('Replay: Contact Synced').item.json.id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] } }}"
+      }
+    },
+    {
+      "id": "d1b-12d-resolve-contact",
+      "name": "Mark DLQ Resolved (Contact Only)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3440, 400],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events/' + $('Prepare Replay Item').item.json.dlq_event_id + '/resolve' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { contact_id: $('Replay: Contact Synced').item.json.id, deal_id: null, mode: $('Prepare Replay Item').item.json.is_rejected ? 'rejected_note_only' : 'contact_only' } }}"
+      }
+    },
+    {
+      "id": "d1b-13-slack-recovered",
+      "name": "Slack Ops Recovery Notice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4420, 260],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: '#revops-alerts', text: $json.resolution_meta && $json.resolution_meta.deal_id ? `DLQ Recovered [${$json.id}]: Replayed to HubSpot Contact ${$json.resolution_meta.contact_id} & Deal ${$json.resolution_meta.deal_id}` : `DLQ Recovered [${$json.id}]: Replayed to HubSpot Contact ${$json.resolution_meta ? $json.resolution_meta.contact_id : 'unknown'} (${$json.resolution_meta ? $json.resolution_meta.mode : 'contact_only'})`, metadata: { dlq_event_id: $json.id, status: 'resolved' } } }}"
+      }
+    },
+    {
+      "id": "d1b-14-fail-dlq",
+      "name": "Mark DLQ Attempt Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2740, 620],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DLQ_API_BASE + '/dlq/events/' + ($json.dlq_event_id || $('Prepare Replay Item').item.json.dlq_event_id) + '/fail' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { error_message: ($json.error && $json.error.message) || 'Replay attempt failed' } }}"
+      }
+    },
+    {
+      "id": "d1b-15-if-poison",
+      "name": "IF Poison Pill Threshold Reached",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3000, 620],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-d1b-poison",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "poison_pill",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1b-16-slack-poison",
+      "name": "Slack Poison-Pill Escalation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3260, 600],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: '#revops-escalations', text: `POISON PILL ESCALATION [${$json.id}]: Exhausted ${$json.attempt_count}/${$json.max_attempts} retries (${$json.error_message}). Manual triage required.`, metadata: { dlq_event_id: $json.id, status: 'poison_pill', attempt_count: $json.attempt_count } } }}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Every 5 Min)": {
+      "main": [[{ "node": "Fetch Due DLQ Events", "type": "main", "index": 0 }]]
+    },
+    "Fetch Due DLQ Events": {
+      "main": [[{ "node": "Split DLQ Events", "type": "main", "index": 0 }]]
+    },
+    "Split DLQ Events": {
+      "main": [[{ "node": "Prepare Replay Item", "type": "main", "index": 0 }]]
+    },
+    "Prepare Replay Item": {
+      "main": [[{ "node": "IF Retryable Event", "type": "main", "index": 0 }]]
+    },
+    "IF Retryable Event": {
+      "main": [
+        [{ "node": "Replay: HubSpot Contact Search", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Replay: HubSpot Contact Search": {
+      "main": [
+        [{ "node": "Replay: Build Contact Upsert", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Build Contact Upsert": {
+      "main": [[{ "node": "IF Replay Contact Exists", "type": "main", "index": 0 }]]
+    },
+    "IF Replay Contact Exists": {
+      "main": [
+        [{ "node": "Replay: Update Contact", "type": "main", "index": 0 }],
+        [{ "node": "Replay: Create Contact", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Update Contact": {
+      "main": [
+        [{ "node": "Replay: Contact Synced", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Create Contact": {
+      "main": [
+        [{ "node": "Replay: Contact Synced", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Contact Synced": {
+      "main": [[{ "node": "IF Replay Deal Eligible", "type": "main", "index": 0 }]]
+    },
+    "IF Replay Deal Eligible": {
+      "main": [
+        [{ "node": "Replay: HubSpot Deal Search", "type": "main", "index": 0 }],
+        [{ "node": "IF Replay Rejected Lead", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: HubSpot Deal Search": {
+      "main": [
+        [{ "node": "Replay: Build Deal Upsert", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Build Deal Upsert": {
+      "main": [[{ "node": "IF Replay Deal Exists", "type": "main", "index": 0 }]]
+    },
+    "IF Replay Deal Exists": {
+      "main": [
+        [{ "node": "Replay: Update Deal", "type": "main", "index": 0 }],
+        [{ "node": "Replay: Create Deal", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Update Deal": {
+      "main": [
+        [{ "node": "Replay: Deal Synced", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Create Deal": {
+      "main": [
+        [{ "node": "Replay: Deal Synced", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Deal Synced": {
+      "main": [[{ "node": "Replay: Associate Deal & Contact", "type": "main", "index": 0 }]]
+    },
+    "Replay: Associate Deal & Contact": {
+      "main": [
+        [{ "node": "Mark DLQ Resolved (Deal)", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Mark DLQ Resolved (Deal)": {
+      "main": [[{ "node": "Slack Ops Recovery Notice", "type": "main", "index": 0 }]]
+    },
+    "IF Replay Rejected Lead": {
+      "main": [
+        [{ "node": "Replay: Log Rejection Note", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Resolved (Contact Only)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay: Log Rejection Note": {
+      "main": [
+        [{ "node": "Mark DLQ Resolved (Contact Only)", "type": "main", "index": 0 }],
+        [{ "node": "Mark DLQ Attempt Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Mark DLQ Resolved (Contact Only)": {
+      "main": [[{ "node": "Slack Ops Recovery Notice", "type": "main", "index": 0 }]]
+    },
+    "Mark DLQ Attempt Failed": {
+      "main": [[{ "node": "IF Poison Pill Threshold Reached", "type": "main", "index": 0 }]]
+    },
+    "IF Poison Pill Threshold Reached": {
+      "main": [
+        [{ "node": "Slack Poison-Pill Escalation", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "versionId": "1.1.0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [{ "name": "hubspot" }, { "name": "dlq" }, { "name": "retry-worker" }]
+}
