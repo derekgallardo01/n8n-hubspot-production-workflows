@@ -4,7 +4,7 @@
 ![HubSpot CRM v3/v4](https://img.shields.io/badge/HubSpot-CRM%20v3%2Fv4-FF7A59?style=flat-square&logo=hubspot&logoColor=white)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js 18+](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)
-![E2E Tests](https://img.shields.io/badge/E2E%20Tests-23%20passed-34D399?style=flat-square)
+[![CI](https://github.com/derekgallardo01/n8n-hubspot-production-workflows/actions/workflows/ci.yml/badge.svg)](https://github.com/derekgallardo01/n8n-hubspot-production-workflows/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/License-MIT-38BDF8?style=flat-square)
 
 Two real, importable **n8n v1.x** + **HubSpot CRM v3/v4** workflow automations engineered for reliability, idempotency, security, and full local sandbox verification — runnable end-to-end with zero paid SaaS credentials.
